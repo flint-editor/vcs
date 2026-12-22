@@ -56,7 +56,7 @@ func statusColor(s string) flintext.Color {
 	return cWarn
 }
 
-func (f *forgeExt) drawSidebar(u *ui, w, h float64) {
+func (f *vcsExt) drawSidebar(u *ui, w, h float64) {
 	u.p.Rect(0, 0, w, h, cPanel)
 	r := f.remote()
 	kind := "GITHUB"
@@ -188,14 +188,14 @@ func (f *forgeExt) drawSidebar(u *ui, w, h float64) {
 	u.text(34, fy, 30, flintext.Small, cMuted, when, cw-30)
 }
 
-func (f *forgeExt) wordPR() string {
+func (f *vcsExt) wordPR() string {
 	if f.h == nil {
 		return "pull request"
 	}
 	return f.w.PR
 }
 
-func (f *forgeExt) miniStat(u *ui, x, y float64, icon string, c flintext.Color, label string) float64 {
+func (f *vcsExt) miniStat(u *ui, x, y float64, icon string, c flintext.Color, label string) float64 {
 	if label == "" {
 		return x
 	}
@@ -204,7 +204,7 @@ func (f *forgeExt) miniStat(u *ui, x, y float64, icon string, c flintext.Color, 
 	return x + 14 + tw + 10
 }
 
-func (f *forgeExt) sideViews(u *ui, x, y, cw float64) {
+func (f *vcsExt) sideViews(u *ui, x, y, cw float64) {
 	title := "PULL REQUESTS"
 	if f.h != nil {
 		title = strings.ToUpper(f.w.PRs)
@@ -232,7 +232,7 @@ func (f *forgeExt) sideViews(u *ui, x, y, cw float64) {
 	}
 }
 
-func (f *forgeExt) sideFiles(u *ui, x, y, cw, h float64) {
+func (f *vcsExt) sideFiles(u *ui, x, y, cw, h float64) {
 	p := f.cur
 	viewedN := 0
 	u.text(16, y, 18, flintext.Small, cMuted, "FILES CHANGED", 0)

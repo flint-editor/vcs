@@ -340,7 +340,7 @@ func (u *ui) wrapHard(s string, maxw float64) []string {
 
 // ---------------- the page ----------------
 
-func (f *forgeExt) drawPage(u *ui, w, h float64) {
+func (f *vcsExt) drawPage(u *ui, w, h float64) {
 	u.p.Rect(0, 0, w, h, cBg)
 	switch {
 	case f.h == nil || f.authErr != "" && f.me == "":
@@ -366,7 +366,7 @@ func (f *forgeExt) drawPage(u *ui, w, h float64) {
 	}
 }
 
-func (f *forgeExt) drawSignedOut(u *ui, w, h float64) {
+func (f *vcsExt) drawSignedOut(u *ui, w, h float64) {
 	msg := f.authErr
 	if msg == "" {
 		msg = "Reading the project's remotes…"
@@ -397,7 +397,7 @@ func (f *forgeExt) drawSignedOut(u *ui, w, h float64) {
 
 // ---------------- the list ----------------
 
-func (f *forgeExt) drawList(u *ui, w, h float64) {
+func (f *vcsExt) drawList(u *ui, w, h float64) {
 	x0, y := 24.0, 18.0
 	title := f.w.PRs
 	u.p.Text(x0, y, flintext.Large, flintext.Left, cFg, title)
@@ -532,7 +532,7 @@ func (f *forgeExt) drawList(u *ui, w, h float64) {
 }
 
 // scrolled: the region scrolls with the wheel; returns the offset
-func (f *forgeExt) scrolled(key string, x, y, w, h, contentH float64) float64 {
+func (f *vcsExt) scrolled(key string, x, y, w, h, contentH float64) float64 {
 	max := contentH - h
 	if max < 0 {
 		max = 0
@@ -558,7 +558,7 @@ func scrollbar(u *ui, x, y, h, contentH, off float64) {
 
 const barH = 96.0
 
-func (f *forgeExt) drawPR(u *ui, w, h float64) {
+func (f *vcsExt) drawPR(u *ui, w, h float64) {
 	p := f.cur
 	if p == nil {
 		msg := "Loading…"
@@ -598,7 +598,7 @@ func (f *forgeExt) drawPR(u *ui, w, h float64) {
 }
 
 // the bar's buttons, right to left, so the popovers know where they hang
-func (f *forgeExt) barButtons(u *ui, p *pr, w float64) (cmtX, revX, mrgX, mrgW float64) {
+func (f *vcsExt) barButtons(u *ui, p *pr, w float64) (cmtX, revX, mrgX, mrgW float64) {
 	badge := ""
 	if n := len(f.pending[p.Num]); n > 0 {
 		badge = strconv.Itoa(n)
@@ -611,7 +611,7 @@ func (f *forgeExt) barButtons(u *ui, p *pr, w float64) (cmtX, revX, mrgX, mrgW f
 }
 
 // the middle button: Approve ▾ on others' pull requests, Manage ▾ on yours, Reopen when closed
-func (f *forgeExt) midMode(p *pr) string {
+func (f *vcsExt) midMode(p *pr) string {
 	switch {
 	case p.State == "closed":
 		return "reopen"
@@ -623,7 +623,7 @@ func (f *forgeExt) midMode(p *pr) string {
 	return "approve"
 }
 
-func (f *forgeExt) midW(u *ui, p *pr, badge string) float64 {
+func (f *vcsExt) midW(u *ui, p *pr, badge string) float64 {
 	switch f.midMode(p) {
 	case "manage":
 		return u.cbtnW("dots", "Manage") + 18
@@ -635,7 +635,7 @@ func (f *forgeExt) midW(u *ui, p *pr, badge string) float64 {
 	return u.splitW("Approve", badge)
 }
 
-func (f *forgeExt) drawBar(u *ui, p *pr, w float64) {
+func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 	u.p.Rect(0, 0, w, barH, cBg)
 	y := 12.0
 	u.icon(prIcon(p.State), 16, y+4, 18, prColor(p.State))
@@ -797,7 +797,7 @@ func (f *forgeExt) drawBar(u *ui, p *pr, w float64) {
 
 // ---------------- popovers ----------------
 
-func (f *forgeExt) popFrame(u *ui, right, w, h float64, title string) (x, y float64) {
+func (f *vcsExt) popFrame(u *ui, right, w, h float64, title string) (x, y float64) {
 	x = right - w
 	if x < 8 {
 		x = 8
@@ -811,7 +811,7 @@ func (f *forgeExt) popFrame(u *ui, right, w, h float64, title string) (x, y floa
 	return x, y
 }
 
-func (f *forgeExt) popComment(u *ui, p *pr, w, h float64) {
+func (f *vcsExt) popComment(u *ui, p *pr, w, h float64) {
 	cmtX, _, _, _ := f.barButtons(u, p, w)
 	pw := 440.0
 	right := cmtX + u.cbtnW("cmt", "Comment")
@@ -828,7 +828,7 @@ func (f *forgeExt) popComment(u *ui, p *pr, w, h float64) {
 	u.cbtn(x+pw-14-bw-8-cw, by, "", "Cancel", cPanel, cPanel, cMuted, "dismiss")
 }
 
-func (f *forgeExt) popReview(u *ui, p *pr, w, h float64) {
+func (f *vcsExt) popReview(u *ui, p *pr, w, h float64) {
 	_, revX, mrgX, _ := f.barButtons(u, p, w)
 	_ = revX
 	pw := 440.0
@@ -876,7 +876,7 @@ func (f *forgeExt) popReview(u *ui, p *pr, w, h float64) {
 	}
 }
 
-func (f *forgeExt) popMerge(u *ui, p *pr, w, h float64) {
+func (f *vcsExt) popMerge(u *ui, p *pr, w, h float64) {
 	_, _, mrgX, mrgW := f.barButtons(u, p, w)
 	pw := 400.0
 	right := mrgX + mrgW
@@ -961,7 +961,7 @@ type tlItem struct {
 	body bool
 }
 
-func (f *forgeExt) drawOverview(u *ui, p *pr, x0, y0, w, h float64) {
+func (f *vcsExt) drawOverview(u *ui, p *pr, x0, y0, w, h float64) {
 	side := 0.0
 	if w > 980 {
 		side = 240
@@ -1048,7 +1048,7 @@ func (f *forgeExt) drawOverview(u *ui, p *pr, x0, y0, w, h float64) {
 }
 
 // card: a comment with its author and body; returns its height
-func (f *forgeExt) card(u *ui, x, y, w float64, author, when, body string, draw bool) float64 {
+func (f *vcsExt) card(u *ui, x, y, w float64, author, when, body string, draw bool) float64 {
 	lines := u.paras(body, w-30-24, 40)
 	lh := u.metric(flintext.Small).LineHeight + 4
 	ch := 34 + 10 + float64(len(lines))*lh + 8
@@ -1073,7 +1073,7 @@ func (f *forgeExt) card(u *ui, x, y, w float64, author, when, body string, draw 
 }
 
 // threadCard: a line thread with its comments, a reply box and Resolve; returns its height
-func (f *forgeExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, draw bool) float64 {
+func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, draw bool) float64 {
 	bx, bw := x, w
 	if withAvatar {
 		bx, bw = x+30, w-30
@@ -1188,7 +1188,7 @@ func (f *forgeExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool
 	return ch
 }
 
-func (f *forgeExt) readiness(u *ui, p *pr, x, y, w float64, draw bool) float64 {
+func (f *vcsExt) readiness(u *ui, p *pr, x, y, w float64, draw bool) float64 {
 	type row struct {
 		icon string
 		c    flintext.Color
@@ -1257,7 +1257,7 @@ func (f *forgeExt) readiness(u *ui, p *pr, x, y, w float64, draw bool) float64 {
 	return ch
 }
 
-func (f *forgeExt) details(u *ui, p *pr, x, y, w float64) {
+func (f *vcsExt) details(u *ui, p *pr, x, y, w float64) {
 	sec := func(title string, body func(y float64) float64) {
 		u.text(x, y, 20, flintext.Small, cMuted, title, w)
 		y2 := body(y + 24)
@@ -1333,7 +1333,7 @@ func (f *forgeExt) details(u *ui, p *pr, x, y, w float64) {
 
 // ---------------- commits and checks ----------------
 
-func (f *forgeExt) drawCommits(u *ui, p *pr, x0, y0, w, h float64) {
+func (f *vcsExt) drawCommits(u *ui, p *pr, x0, y0, w, h float64) {
 	rowH := 44.0
 	contentH := float64(len(p.Commits))*rowH + 24
 	off := f.scrolled("commits", x0, y0, w, h, contentH)
@@ -1378,7 +1378,7 @@ func durText(c check) string {
 
 func checkKey(c check) string { return c.Name + "|" + strconv.FormatInt(c.ID, 10) }
 
-func (f *forgeExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
+func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 	if len(p.Checks) == 0 {
 		u.text(x0+24, y0+20, 20, flintext.Small, cMuted, "No "+strings.ToLower(f.w.Checks)+" on the head commit", 0)
 		return
@@ -1630,7 +1630,7 @@ func stripANSI(s string) string {
 
 // ---------------- files changed ----------------
 
-func (f *forgeExt) drawFiles(u *ui, p *pr, x0, y0, w, h float64) {
+func (f *vcsExt) drawFiles(u *ui, p *pr, x0, y0, w, h float64) {
 	// left: the files; right: the selected file's threads, pending comments and the line composer.
 	// The diff itself is flint's diff tab (Open diff, or a file in the sidebar).
 	lw := 300.0
@@ -1785,7 +1785,7 @@ func (f *forgeExt) drawFiles(u *ui, p *pr, x0, y0, w, h float64) {
 	scrollbar(u, rx+rw-8, top, vh, contentH, off)
 }
 
-func (f *forgeExt) lineComposer(u *ui, x, y, w float64, draw bool) float64 {
+func (f *vcsExt) lineComposer(u *ui, x, y, w float64, draw bool) float64 {
 	l := f.line
 	taH := 80.0
 	ch := 34 + taH + 16 + 44
@@ -1815,7 +1815,7 @@ func (f *forgeExt) lineComposer(u *ui, x, y, w float64, draw bool) float64 {
 	return ch
 }
 
-func (f *forgeExt) pendingCard(u *ui, x, y, w float64, i int, c newComment, draw bool) float64 {
+func (f *vcsExt) pendingCard(u *ui, x, y, w float64, i int, c newComment, draw bool) float64 {
 	lines := u.paras(c.Body, w-24, 10)
 	lh := u.metric(flintext.Small).LineHeight + 4
 	ch := 34 + 8 + float64(len(lines))*lh + 8
@@ -1842,7 +1842,7 @@ func (f *forgeExt) pendingCard(u *ui, x, y, w float64, i int, c newComment, draw
 }
 
 // popManage: what the author (or anyone with rights) can do besides reviewing
-func (f *forgeExt) popManage(u *ui, p *pr, right, top float64) {
+func (f *vcsExt) popManage(u *ui, p *pr, right, top float64) {
 	gl := f.remote().Kind == "gitlab"
 	type item struct {
 		icon, label, sub, act string

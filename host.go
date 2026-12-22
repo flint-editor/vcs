@@ -231,7 +231,7 @@ func readRemotes(project string) (map[string]string, error) {
 }
 
 // kindOf: github for github.com and hosts named like it, gitlab for gitlab.com and hosts with gitlab
-// in their name, or as [forge] hosts in the settings say
+// in their name, or as [vcs] hosts in the settings say
 func kindOf(hostname string, gitlabHosts []string) string {
 	h := strings.ToLower(hostname)
 	for _, g := range gitlabHosts {
@@ -239,7 +239,7 @@ func kindOf(hostname string, gitlabHosts []string) string {
 			return "gitlab"
 		}
 	}
-	for _, g := range strings.Split(os.Getenv("FLINT_FORGE_GITHUB_HOSTS"), ",") {
+	for _, g := range strings.Split(os.Getenv("FLINT_VCS_GITHUB_HOSTS"), ",") {
 		if strings.EqualFold(strings.TrimSpace(g), h) {
 			return "github"
 		}
@@ -319,7 +319,7 @@ func stateDir() string {
 		return s
 	}
 	if h, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(h, ".local", "state", "flint-forge")
+		return filepath.Join(h, ".local", "state", "flint-vcs")
 	}
 	return ""
 }
@@ -661,7 +661,7 @@ func (c *client) do(ctx context.Context, method, path string, in any, out any) e
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "flint-forge")
+	req.Header.Set("User-Agent", "flint-vcs")
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -719,7 +719,7 @@ func (c *client) doText(ctx context.Context, path string, out *string) error {
 	} else {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
-	req.Header.Set("User-Agent", "flint-forge")
+	req.Header.Set("User-Agent", "flint-vcs")
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err

@@ -2,8 +2,8 @@
 
 package main
 
-// Live checks against a real host: go test -tags live -run Live -v . (FORGE_DIR: a clone to read the
-// remote from, FORGE_PR: a pull request number). Reads only.
+// Live checks against a real host: go test -tags live -run Live -v . (VCS_DIR: a clone to read the
+// remote from, VCS_PR: a pull request number). Reads only.
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 )
 
 func TestLiveAccountsAndRead(t *testing.T) {
-	dir := os.Getenv("FORGE_DIR")
+	dir := os.Getenv("VCS_DIR")
 	rs := remotesOf(dir, nil)
 	if len(rs) == 0 {
 		t.Fatalf("no remotes in %s", dir)
@@ -51,7 +51,7 @@ func TestLiveAccountsAndRead(t *testing.T) {
 			}
 		}
 	}
-	n, _ := strconv.Atoi(os.Getenv("FORGE_PR"))
+	n, _ := strconv.Atoi(os.Getenv("VCS_PR"))
 	if n == 0 {
 		return
 	}

@@ -36,7 +36,7 @@ func TestRemotesAndKinds(t *testing.T) {
 [remote "upstream"]
 	url = https://gitlab.com/group/sub/proj.git
 `), 0o644)
-	t.Setenv("FLINT_FORGE_GITHUB_HOSTS", "ghe.corp.example")
+	t.Setenv("FLINT_VCS_GITHUB_HOSTS", "ghe.corp.example")
 	rs := remotesOf(dir, nil)
 	if len(rs) != 2 {
 		t.Fatalf("remotes: %+v", rs)

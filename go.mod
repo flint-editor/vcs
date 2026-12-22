@@ -1,4 +1,4 @@
-module github.com/flint-editor/forge
+module github.com/flint-editor/vcs
 
 go 1.25
 

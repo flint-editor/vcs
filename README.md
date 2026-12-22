@@ -1,4 +1,4 @@
-# forge
+# vcs
 
 GitHub & GitLab for [flint](https://flint-editor.github.io/flint): pull and merge requests in the
 panel bar. Review, comment, resolve threads, approve and merge, see checks and re-run them, with
@@ -27,7 +27,7 @@ the review's threads on the lines of flint's own diff tab.
   failed jobs or the whole run, or every failed run at once.
 - **Hosts and accounts**: github.com, GitHub Enterprise Server, gitlab.com and self-managed GitLab.
   The remote's host decides which. Hosts gh or glab are signed in to count too, as do
-  `FLINT_FORGE_GITHUB_HOSTS` and `FLINT_FORGE_GITLAB_HOSTS` (comma-separated). Several accounts per
+  `FLINT_VCS_GITHUB_HOSTS` and `FLINT_VCS_GITLAB_HOSTS` (comma-separated). Several accounts per
   host: the first that can open the repository is used, and **Switch Account** picks another.
 - **Check out** a pull request's branch in a terminal tab (`gh pr checkout`, `glab mr checkout`,
   else `git fetch` and `git checkout`).
@@ -67,14 +67,14 @@ What it asks for (`[needs]`):
 
 1. Click the **extensions button** in flint's title bar (or open the Extensions page from the command
    palette).
-2. Choose **Install from GitHub…** and enter `flint-editor/forge` (`flint-editor/forge@vX.Y.Z` pins
+2. Choose **Install from GitHub…** and enter `flint-editor/vcs` (`flint-editor/vcs@vX.Y.Z` pins
    a version).
 3. flint downloads the latest release's archive for your system, checks it against the release's
    `sha256sums.txt`, shows the version and what the extension asks to do, and asks. Click
    **Add extension**.
 
-Without network access, download `forge-TARGET.tar.gz` for your system from the
-[latest release](https://github.com/flint-editor/forge/releases/latest) and use **Install from
+Without network access, download `vcs-TARGET.tar.gz` for your system from the
+[latest release](https://github.com/flint-editor/vcs/releases/latest) and use **Install from
 archive…**.
 
 ## Build from source
@@ -83,7 +83,7 @@ Needs Go 1.25.
 
 ```sh
 go vet ./... && go test ./...
-go build -o bin/forge-macos-arm64 .      # or bin/forge-linux-x86_64 on Linux
+go build -o bin/vcs-macos-arm64 .      # or bin/vcs-linux-x86_64 on Linux
 tests/check.sh                           # the protocol's conformance checker
 ```
 
@@ -95,7 +95,7 @@ A file named `demo` in the extension's state folder shows sample data instead of
 line is the login to act as. An optional second line, `HEAD BASE PATH LINE`, points the sample pull
 request at real commits of the project, so Open diff can be tried in flint's diff tab.
 
-`go test -tags live -run Live -v .` reads a real repository (`FORGE_DIR` a clone, `FORGE_PR` a
+`go test -tags live -run Live -v .` reads a real repository (`VCS_DIR` a clone, `VCS_PR` a
 number) with the accounts this machine has; it changes nothing.
 
 ## License
@@ -113,5 +113,5 @@ MIT, see [LICENSE](LICENSE).
    ```
 
 The release workflow (`.github/workflows/release.yml`) runs the tests, then builds the program for
-each target the manifest names. It packs each target as `forge-TARGET.tar.gz` and publishes the
+each target the manifest names. It packs each target as `vcs-TARGET.tar.gz` and publishes the
 archives with `sha256sums.txt` and a build attestation.

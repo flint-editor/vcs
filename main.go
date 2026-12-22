@@ -38,7 +38,7 @@ type scrollBox struct {
 // diffKey: a diff view the extension opened, and the notes it gave flint for it
 type diffKey struct{ rev1, rev2, path string }
 
-type forgeExt struct {
+type vcsExt struct {
 	ext     *flintext.Ext
 	project string
 
@@ -105,7 +105,7 @@ type forgeExt struct {
 }
 
 func main() {
-	f := &forgeExt{filter: fReview, state: "Open", pageName: "list", tab: "overview", delBranch: true,
+	f := &vcsExt{filter: fReview, state: "Open", pageName: "list", tab: "overview", delBranch: true,
 		inputs: map[string]string{}, scroll: map[string]float64{}, scrollMax: map[string]float64{},
 		counts: map[filterKind]int{}, pending: map[int][]newComment{}, diffs: map[diffKey]bool{}, logs: map[string]string{},
 		quick: map[int64]func(flintext.QuickEvent){}, kick: make(chan struct{}, 1), drawReq: make(chan struct{}, 1)}
@@ -115,7 +115,7 @@ func main() {
 		flintext.FeatureTerminals, flintext.FeatureURLs, flintext.FeatureGitData, flintext.FeatureSecrets, "diff-notes"}, f)
 }
 
-func (f *forgeExt) Ready(ext *flintext.Ext, project string) {
+func (f *vcsExt) Ready(ext *flintext.Ext, project string) {
 	f.ext = ext
 	f.project = project
 	f.gitOK = true
@@ -124,7 +124,7 @@ func (f *forgeExt) Ready(ext *flintext.Ext, project string) {
 	go f.drawer()
 }
 
-func (f *forgeExt) Event(ext *flintext.Ext, ev flintext.Event) {
+func (f *vcsExt) Event(ext *flintext.Ext, ev flintext.Event) {
 	switch ev.Name {
 	case "project":
 		if len(ev.Args) > 0 {
@@ -145,34 +145,34 @@ func (f *forgeExt) Event(ext *flintext.Ext, ev flintext.Event) {
 	}
 }
 
-func (f *forgeExt) Run(ext *flintext.Ext, command string, doc flintext.Doc) {
+func (f *vcsExt) Run(ext *flintext.Ext, command string, doc flintext.Doc) {
 	switch command {
-	case "forge.pull_requests":
+	case "vcs.pull_requests":
 		go f.openList(fReview)
-	case "forge.this_branch":
+	case "vcs.this_branch":
 		go f.openBranchPR()
-	case "forge.refresh":
+	case "vcs.refresh":
 		f.refreshNow()
-	case "forge.sign_in":
+	case "vcs.sign_in":
 		go f.signIn()
-	case "forge.sign_out":
+	case "vcs.sign_out":
 		go f.signOut()
-	case "forge.switch_remote":
+	case "vcs.switch_remote":
 		go f.pickRemote()
-	case "forge.switch_account":
+	case "vcs.switch_account":
 		go f.pickAccount()
-	case "forge.open_on_web":
+	case "vcs.open_on_web":
 		go f.openWeb()
 	}
 }
 
 // ---------------- the host ----------------
 
-func (f *forgeExt) connect() {
+func (f *vcsExt) connect() {
 	f.mu.Lock()
 	project := f.project
 	f.mu.Unlock()
-	rs := remotesOf(project, strings.Split(os.Getenv("FLINT_FORGE_GITLAB_HOSTS"), ","))
+	rs := remotesOf(project, strings.Split(os.Getenv("FLINT_VCS_GITLAB_HOSTS"), ","))
 	f.ext.Logf("connect: project %q, %d remotes, state %s", project, len(rs), stateDir())
 	f.mu.Lock()
 	f.remotes = rs
@@ -272,7 +272,7 @@ func (f *forgeExt) connect() {
 	f.redraw()
 }
 
-func (f *forgeExt) readBranch() {
+func (f *vcsExt) readBranch() {
 	f.mu.Lock()
 	ext := f.ext
 	f.mu.Unlock()
@@ -293,14 +293,14 @@ func (f *forgeExt) readBranch() {
 	f.mu.Unlock()
 }
 
-func (f *forgeExt) remote() remote {
+func (f *vcsExt) remote() remote {
 	if f.rix < len(f.remotes) {
 		return f.remotes[f.rix]
 	}
 	return remote{}
 }
 
-func (f *forgeExt) signIn() {
+func (f *vcsExt) signIn() {
 	f.mu.Lock()
 	r := f.remote()
 	f.mu.Unlock()
@@ -348,7 +348,7 @@ func (f *forgeExt) signIn() {
 	})
 }
 
-func (f *forgeExt) signOut() {
+func (f *vcsExt) signOut() {
 	f.mu.Lock()
 	r := f.remote()
 	login := ""
@@ -369,7 +369,7 @@ func (f *forgeExt) signOut() {
 
 // pickAccount: the accounts that can call this host (gh's several, flint's tokens, the
 // environment's), another token, and signing out of flint's
-func (f *forgeExt) pickAccount() {
+func (f *vcsExt) pickAccount() {
 	f.mu.Lock()
 	r := f.remote()
 	accts := append([]account(nil), f.accounts...)
@@ -410,7 +410,7 @@ func (f *forgeExt) pickAccount() {
 	})
 }
 
-func (f *forgeExt) hasFlintToken() bool {
+func (f *vcsExt) hasFlintToken() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, a := range f.accounts {
@@ -421,7 +421,7 @@ func (f *forgeExt) hasFlintToken() bool {
 	return false
 }
 
-func (f *forgeExt) pickRemote() {
+func (f *vcsExt) pickRemote() {
 	f.mu.Lock()
 	rs := append([]remote(nil), f.remotes...)
 	cur := f.rix
@@ -446,7 +446,7 @@ func (f *forgeExt) pickRemote() {
 	})
 }
 
-func (f *forgeExt) openWeb() {
+func (f *vcsExt) openWeb() {
 	f.mu.Lock()
 	h, p := f.h, f.cur
 	if f.pageName != "pr" {
@@ -461,13 +461,13 @@ func (f *forgeExt) openWeb() {
 
 // ---------------- refresh ----------------
 
-func (f *forgeExt) refreshNow() {
+func (f *vcsExt) refreshNow() {
 	f.mu.Lock()
 	f.kickLocked()
 	f.mu.Unlock()
 }
 
-func (f *forgeExt) kickLocked() {
+func (f *vcsExt) kickLocked() {
 	select {
 	case f.kick <- struct{}{}:
 	default:
@@ -475,7 +475,7 @@ func (f *forgeExt) kickLocked() {
 }
 
 // refresher: the list and the open PR every 60 s while shown, at once when kicked
-func (f *forgeExt) refresher() {
+func (f *vcsExt) refresher() {
 	t := time.NewTicker(60 * time.Second)
 	defer t.Stop()
 	for {
@@ -502,7 +502,7 @@ func (f *forgeExt) refresher() {
 	}
 }
 
-func (f *forgeExt) loadList() {
+func (f *vcsExt) loadList() {
 	f.mu.Lock()
 	h, filt, state, branch := f.h, f.filter, f.state, f.branch
 	ok := h != nil && f.me != ""
@@ -559,7 +559,7 @@ func (f *forgeExt) loadList() {
 	f.redraw()
 }
 
-func (f *forgeExt) loadPR(n int, fresh bool) {
+func (f *vcsExt) loadPR(n int, fresh bool) {
 	f.mu.Lock()
 	h := f.h
 	if h == nil {
@@ -601,7 +601,7 @@ func (f *forgeExt) loadPR(n int, fresh bool) {
 
 // ---------------- pages ----------------
 
-func (f *forgeExt) ensurePage(title string) {
+func (f *vcsExt) ensurePage(title string) {
 	f.mu.Lock()
 	v := f.page.view
 	f.page.dirty, f.side.dirty = true, true
@@ -623,7 +623,7 @@ func (f *forgeExt) ensurePage(title string) {
 	f.redraw()
 }
 
-func (f *forgeExt) openList(k filterKind) {
+func (f *vcsExt) openList(k filterKind) {
 	f.mu.Lock()
 	changed := f.filter != k
 	f.filter, f.pageName, f.menu, f.focus = k, "list", "", ""
@@ -639,7 +639,7 @@ func (f *forgeExt) openList(k filterKind) {
 	f.refreshNow()
 }
 
-func (f *forgeExt) openPR(n int) {
+func (f *vcsExt) openPR(n int) {
 	f.mu.Lock()
 	if f.curNum != n {
 		f.cur, f.selFile, f.tab, f.line = nil, "", "overview", nil
@@ -670,7 +670,7 @@ func (f *forgeExt) openPR(n int) {
 	go f.loadPR(n, true)
 }
 
-func (f *forgeExt) openBranchPR() {
+func (f *vcsExt) openBranchPR() {
 	f.mu.Lock()
 	p := f.branchPR
 	f.mu.Unlock()
@@ -683,7 +683,7 @@ func (f *forgeExt) openBranchPR() {
 
 // ---------------- actions ----------------
 
-func (f *forgeExt) toast(s string, isErr bool) {
+func (f *vcsExt) toast(s string, isErr bool) {
 	f.mu.Lock()
 	f.note, f.noteAt, f.noteErr = s, time.Now(), isErr
 	f.page.dirty, f.side.dirty = true, true
@@ -699,7 +699,7 @@ func (f *forgeExt) toast(s string, isErr bool) {
 }
 
 // act runs a host call with the busy mark, then reloads the PR
-func (f *forgeExt) act(label string, fn func(ctx context.Context, h host, p *pr) error, done string) {
+func (f *vcsExt) act(label string, fn func(ctx context.Context, h host, p *pr) error, done string) {
 	f.mu.Lock()
 	h, p := f.h, f.cur
 	if h == nil || p == nil || !p.Loaded || f.busy != "" {
@@ -725,7 +725,7 @@ func (f *forgeExt) act(label string, fn func(ctx context.Context, h host, p *pr)
 	f.refreshNow()
 }
 
-func (f *forgeExt) sideAction(act string) {
+func (f *vcsExt) sideAction(act string) {
 	switch {
 	case act == "signin":
 		f.signIn()
@@ -752,7 +752,7 @@ func (f *forgeExt) sideAction(act string) {
 	}
 }
 
-func (f *forgeExt) pageAction(act string) {
+func (f *vcsExt) pageAction(act string) {
 	arg := ""
 	if i := strings.Index(act, ":"); i >= 0 {
 		act, arg = act[:i], act[i+1:]
@@ -977,7 +977,7 @@ func (f *forgeExt) pageAction(act string) {
 	f.redraw()
 }
 
-func (f *forgeExt) submitComment() {
+func (f *vcsExt) submitComment() {
 	f.mu.Lock()
 	body := strings.TrimSpace(f.inputs["comment"])
 	f.mu.Unlock()
@@ -995,7 +995,7 @@ func (f *forgeExt) submitComment() {
 	}, "Comment posted")
 }
 
-func (f *forgeExt) submitReview() {
+func (f *vcsExt) submitReview() {
 	f.mu.Lock()
 	ev := []string{"approve", "changes", "comment"}[f.kind]
 	body := strings.TrimSpace(f.inputs["summary"])
@@ -1022,7 +1022,7 @@ func (f *forgeExt) submitReview() {
 	}, done)
 }
 
-func (f *forgeExt) submitMerge() {
+func (f *vcsExt) submitMerge() {
 	f.mu.Lock()
 	p := f.cur
 	if p == nil || !p.Loaded {
@@ -1050,7 +1050,7 @@ func (f *forgeExt) submitMerge() {
 	}, done)
 }
 
-func (f *forgeExt) findThread(id string) *thread {
+func (f *vcsExt) findThread(id string) *thread {
 	if f.cur == nil {
 		return nil
 	}
@@ -1062,7 +1062,7 @@ func (f *forgeExt) findThread(id string) *thread {
 	return nil
 }
 
-func (f *forgeExt) reply(id string) {
+func (f *vcsExt) reply(id string) {
 	f.mu.Lock()
 	key := "reply:" + id
 	body := strings.TrimSpace(f.inputs[key])
@@ -1089,7 +1089,7 @@ func (f *forgeExt) reply(id string) {
 	}, "Reply posted")
 }
 
-func (f *forgeExt) resolve(id string, on bool) {
+func (f *vcsExt) resolve(id string, on bool) {
 	f.mu.Lock()
 	t := f.findThread(id)
 	var tc thread
@@ -1108,7 +1108,7 @@ func (f *forgeExt) resolve(id string, on bool) {
 	f.act("Resolve", func(ctx context.Context, h host, p *pr) error { return h.Resolve(ctx, p, &tc, on) }, done)
 }
 
-func (f *forgeExt) checkout(n int) {
+func (f *vcsExt) checkout(n int) {
 	f.mu.Lock()
 	r := f.remote()
 	var p *pr
@@ -1152,7 +1152,7 @@ func (f *forgeExt) checkout(n int) {
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func (f *forgeExt) confirm(title, detail, yesLabel string, yes func()) {
+func (f *vcsExt) confirm(title, detail, yesLabel string, yes func()) {
 	f.openQuick(flintext.QuickPick(title).Items(
 		flintext.NewQuickItem("yes", yesLabel).Detail(detail),
 		flintext.NewQuickItem("no", "Cancel")), func(ev flintext.QuickEvent) {
@@ -1162,7 +1162,7 @@ func (f *forgeExt) confirm(title, detail, yesLabel string, yes func()) {
 	})
 }
 
-func (f *forgeExt) openQuick(s *flintext.QuickStep, on func(flintext.QuickEvent)) {
+func (f *vcsExt) openQuick(s *flintext.QuickStep, on func(flintext.QuickEvent)) {
 	q, err := f.ext.Quick(s)
 	if err != nil {
 		return
@@ -1172,7 +1172,7 @@ func (f *forgeExt) openQuick(s *flintext.QuickStep, on func(flintext.QuickEvent)
 	f.mu.Unlock()
 }
 
-func (f *forgeExt) QuickEvent(ext *flintext.Ext, ev flintext.QuickEvent) {
+func (f *vcsExt) QuickEvent(ext *flintext.Ext, ev flintext.QuickEvent) {
 	f.mu.Lock()
 	on := f.quick[ev.Q]
 	if ev.Kind == "accept" || ev.Kind == "cancel" || ev.Kind == "hide" {
@@ -1188,7 +1188,7 @@ func (f *forgeExt) QuickEvent(ext *flintext.Ext, ev flintext.QuickEvent) {
 
 // revs: the merge base and the head of the PR. flint checks that git has them (git-data runs git
 // outside the sandbox); missing ones are fetched in a terminal tab, as the user
-func (f *forgeExt) revs(p *pr, path string) (string, string, error) {
+func (f *vcsExt) revs(p *pr, path string) (string, string, error) {
 	f.mu.Lock()
 	h, r := f.h, f.remote()
 	f.mu.Unlock()
@@ -1241,7 +1241,7 @@ func (f *forgeExt) revs(p *pr, path string) (string, string, error) {
 	return "", "", fmt.Errorf("the commits did not arrive (see the fetch tab)")
 }
 
-func (f *forgeExt) openDiff(path string) {
+func (f *vcsExt) openDiff(path string) {
 	f.mu.Lock()
 	p := f.cur
 	f.mu.Unlock()
@@ -1268,7 +1268,7 @@ func (f *forgeExt) openDiff(path string) {
 }
 
 // pushNotes: each diff view opened for the current PR gets its threads and pending comments
-func (f *forgeExt) pushNotes() {
+func (f *vcsExt) pushNotes() {
 	f.mu.Lock()
 	p := f.cur
 	if p == nil {
@@ -1321,7 +1321,7 @@ func (f *forgeExt) pushNotes() {
 }
 
 // onDiffNote: a thread's note was clicked in the diff: the PR tab shows it
-func (f *forgeExt) onDiffNote(key string) {
+func (f *vcsExt) onDiffNote(key string) {
 	f.mu.Lock()
 	n := f.curNum
 	if strings.HasPrefix(key, "t:") {
@@ -1339,7 +1339,7 @@ func (f *forgeExt) onDiffNote(key string) {
 	f.redraw()
 }
 
-func (f *forgeExt) titleOf() string {
+func (f *vcsExt) titleOf() string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.cur == nil {
@@ -1350,7 +1350,7 @@ func (f *forgeExt) titleOf() string {
 
 // onDiffComment: Alt+C (or the +) on lines of a diff opened here: the line composer in the PR tab.
 // "0 diff-comment REV1 REV2 SIDE L1 L2 PATH" (the path to the end of the line)
-func (f *forgeExt) onDiffComment(ev flintext.Event) {
+func (f *vcsExt) onDiffComment(ev flintext.Event) {
 	a := ev.Args
 	if len(a) < 6 {
 		return
@@ -1377,7 +1377,7 @@ func (f *forgeExt) onDiffComment(ev flintext.Event) {
 	f.ensurePage(f.titleOf())
 }
 
-func (f *forgeExt) lineDone(single bool) {
+func (f *vcsExt) lineDone(single bool) {
 	f.mu.Lock()
 	nc := f.line
 	body := strings.TrimSpace(f.inputs["line"])
@@ -1410,8 +1410,8 @@ func (f *forgeExt) lineDone(single bool) {
 
 // ---------------- views ----------------
 
-func (f *forgeExt) ViewOpen(ext *flintext.Ext, open flintext.ViewOpen) {
-	if open.Name != "forge" {
+func (f *vcsExt) ViewOpen(ext *flintext.Ext, open flintext.ViewOpen) {
+	if open.Name != "vcs" {
 		return
 	}
 	f.mu.Lock()
@@ -1422,7 +1422,7 @@ func (f *forgeExt) ViewOpen(ext *flintext.Ext, open flintext.ViewOpen) {
 	f.redraw()
 }
 
-func (f *forgeExt) ViewEvent(ext *flintext.Ext, view flintext.View, ev flintext.RetainedEvent) {
+func (f *vcsExt) ViewEvent(ext *flintext.Ext, view flintext.View, ev flintext.RetainedEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if view == f.side.view && ev.Kind == "visible" {
@@ -1437,7 +1437,7 @@ func isTextarea(k string) bool {
 	return k == "comment" || k == "summary" || k == "line" || strings.HasPrefix(k, "reply:")
 }
 
-func (f *forgeExt) View(ext *flintext.Ext, view flintext.View, ev flintext.ViewEvent) {
+func (f *vcsExt) View(ext *flintext.Ext, view flintext.View, ev flintext.ViewEvent) {
 	f.mu.Lock()
 	var s *surface
 	isPage := false
@@ -1565,7 +1565,7 @@ func (f *forgeExt) View(ext *flintext.Ext, view flintext.View, ev flintext.ViewE
 	f.redraw()
 }
 
-func (f *forgeExt) scrollKeyAt(x, y float64) string {
+func (f *vcsExt) scrollKeyAt(x, y float64) string {
 	for i := len(f.scrollBoxes) - 1; i >= 0; i-- {
 		b := f.scrollBoxes[i]
 		if x >= b.x && x < b.x+b.w && y >= b.y && y < b.y+b.h {
@@ -1575,25 +1575,25 @@ func (f *forgeExt) scrollKeyAt(x, y float64) string {
 	return ""
 }
 
-func (f *forgeExt) ViewCopy(ext *flintext.Ext, view flintext.View, cut bool) (string, bool) {
+func (f *vcsExt) ViewCopy(ext *flintext.Ext, view flintext.View, cut bool) (string, bool) {
 	return "", false
 }
 
 // ---------------- drawing ----------------
 
-func (f *forgeExt) redraw() {
+func (f *vcsExt) redraw() {
 	select {
 	case f.drawReq <- struct{}{}:
 	default:
 	}
 }
 
-func (f *forgeExt) dirtyAll() {
+func (f *vcsExt) dirtyAll() {
 	f.side.dirty = true
 	f.page.dirty = true
 }
 
-func (f *forgeExt) drawer() {
+func (f *vcsExt) drawer() {
 	for range f.drawReq {
 		f.mu.Lock()
 		var sideP, pageP *flintext.Picture
@@ -1628,7 +1628,7 @@ func (f *forgeExt) drawer() {
 	}
 }
 
-func (f *forgeExt) draw(v flintext.View, p *flintext.Picture, hits []hit) error {
+func (f *vcsExt) draw(v flintext.View, p *flintext.Picture, hits []hit) error {
 	body := append([]byte(nil), p.Bytes()...)
 	for _, h := range hits {
 		if strings.HasPrefix(h.act, "focus:") {
@@ -1704,7 +1704,7 @@ func timeSince(t time.Time) float64 { return time.Since(t).Seconds() }
 
 // ---------------- checks ----------------
 
-func (f *forgeExt) checkAt(i int) (check, bool) {
+func (f *vcsExt) checkAt(i int) (check, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.cur == nil || i < 0 || i >= len(f.cur.Checks) {
@@ -1713,7 +1713,7 @@ func (f *forgeExt) checkAt(i int) (check, bool) {
 	return f.cur.Checks[i], true
 }
 
-func (f *forgeExt) toggleLog(i int) {
+func (f *vcsExt) toggleLog(i int) {
 	c, ok := f.checkAt(i)
 	if !ok || c.ID == 0 {
 		return
@@ -1748,7 +1748,7 @@ func (f *forgeExt) toggleLog(i int) {
 }
 
 // fullLog: the whole log in a file of the state folder, opened in an editor tab
-func (f *forgeExt) fullLog(i int) {
+func (f *vcsExt) fullLog(i int) {
 	c, ok := f.checkAt(i)
 	if !ok {
 		return
@@ -1774,7 +1774,7 @@ func (f *forgeExt) fullLog(i int) {
 	}
 }
 
-func (f *forgeExt) rerun(i int, scope string) {
+func (f *vcsExt) rerun(i int, scope string) {
 	c, ok := f.checkAt(i)
 	if !ok {
 		return
@@ -1787,7 +1787,7 @@ func (f *forgeExt) rerun(i int, scope string) {
 }
 
 // rerunAllFailed: each run (workflow run, pipeline) with a failed job re-runs its failed jobs
-func (f *forgeExt) rerunAllFailed() {
+func (f *vcsExt) rerunAllFailed() {
 	f.mu.Lock()
 	var runs []check
 	seen := map[int64]bool{}
@@ -1838,7 +1838,7 @@ func clipBytes(s string, n int) string {
 }
 
 // storedAccounts: the tokens flint keeps for this host, from its keychain
-func (f *forgeExt) storedAccounts(r remote) []account {
+func (f *vcsExt) storedAccounts(r remote) []account {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	keys, err := f.ext.SecretKeysContext(ctx)
@@ -1866,7 +1866,7 @@ func (f *forgeExt) storedAccounts(r remote) []account {
 	return out
 }
 
-func (f *forgeExt) keepToken(r remote, login, tok string) error {
+func (f *vcsExt) keepToken(r remote, login, tok string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	err := f.ext.SecretSetContext(ctx, secretKey(r, login), []byte(login+"\n"+strings.TrimSpace(tok)))
@@ -1877,7 +1877,7 @@ func (f *forgeExt) keepToken(r remote, login, tok string) error {
 	return nil
 }
 
-func (f *forgeExt) ghUsersOf(r remote) []string {
+func (f *vcsExt) ghUsersOf(r remote) []string {
 	us, _ := ghUsers(r.Host)
 	return us
 }
@@ -1885,7 +1885,7 @@ func (f *forgeExt) ghUsersOf(r remote) []string {
 // importGh: gh's tokens live in the keychain, which the sandbox keeps from extensions. A terminal tab
 // (the user, unconfined) has gh write each account's token into the state folder; they are moved
 // into flint's keychain and the files deleted. The tokens never show on screen.
-func (f *forgeExt) importGh() {
+func (f *vcsExt) importGh() {
 	f.mu.Lock()
 	r := f.remote()
 	f.mu.Unlock()
