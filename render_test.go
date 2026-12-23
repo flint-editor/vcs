@@ -35,6 +35,11 @@ func testExt(t *testing.T) *vcsExt {
 	f.side.view, f.page.view = 1, 2
 	dh := newDemoData("github")
 	dh.prs[482].Body = sampleBody
+	if p := os.Getenv("VCS_RENDER_BODY"); p != "" { // a description of one's own to look at
+		if b, err := os.ReadFile(p); err == nil {
+			dh.prs[482].Body = string(b)
+		}
+	}
 	dh.prs[482].Threads[1].Outdated = true
 	dh.prs[482].Threads[1].Comments[0].Body = "### Retry-After should be whole seconds"
 	f.h, f.w, f.me = dh, dh.Words(), "shubham076"
@@ -73,6 +78,98 @@ func TestMarkdown(t *testing.T) {
 		if o.k == 't' && (strings.Contains(o.s, "**") || strings.Contains(o.s, "<!--") || strings.HasPrefix(o.s, "#")) {
 			t.Errorf("a mark left in %q", o.s)
 		}
+	}
+}
+
+// A line ends at a space only: what stands against a code span stays on its line.
+func TestMarkdownKeepsPunctuationWithCode(t *testing.T) {
+	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
+	for w := 120.0; w < 400; w += 7 {
+		var d mdDoc
+		u.mdFlow(&d, mdInline("the job copies `input.txt` to `.cache`, so (`CODE`) runs"), 0, 0, w, mdSize, cFg, false)
+		for i, o := range d.ops {
+			if o.k != 't' || i == 0 {
+				continue
+			}
+			if (strings.HasPrefix(o.s, ",") || strings.HasPrefix(o.s, ")")) && o.x < 1 {
+				t.Errorf("width %v: %q starts a line", w, o.s)
+			}
+			if o.s == "CODE" && o.x < 5 { // at a line's start, only its chip's padding before it
+				t.Errorf("width %v: the bracket before CODE was left on the line above", w)
+			}
+		}
+	}
+}
+
+// A table that does not fit: the column of short labels is the narrow one, the head is bold and in
+// the middle of its column, every other row of the body is tinted, nothing leaves the column.
+func TestMarkdownTable(t *testing.T) {
+	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
+	src := "| | Before | After |\n|---|---|---|\n" +
+		"| **Upgrade** | a question that the user must answer before the server runs again | no question at all |\n" +
+		"| **Rollback** | the old server is started again by the previous release's own script, as before | the same, and `RestartOnFailure` starts the workers because the new step stops them earlier than the old one did |\n"
+	d := u.md(src, 520)
+	var cols []float64 // the vertical lines
+	stripes := 0
+	for _, o := range d.ops {
+		if o.x < -0.01 || o.x+o.w > 520.01 {
+			t.Errorf("op outside the column: %+v", o)
+		}
+		if o.k == 'r' && o.w == 1 && o.h > 30 {
+			cols = append(cols, o.x)
+		}
+		if o.k == 'r' && o.c == cStripe {
+			stripes++
+		}
+		if o.k == 't' && o.s == "Before" {
+			if !o.bold {
+				t.Error("the head is not bold")
+			}
+			if mid := o.x + o.w/2; len(cols) == 0 && math.Abs(mid-260) > 200 {
+				t.Errorf("the head at %v", mid)
+			}
+		}
+	}
+	if len(cols) != 4 {
+		t.Fatalf("columns %v", cols)
+	}
+	if a, b, c := cols[1]-cols[0], cols[2]-cols[1], cols[3]-cols[2]; !(a < b && b < c) {
+		t.Errorf("widths %v %v %v: not by how much text they hold", a, b, c)
+	}
+	if stripes != 1 {
+		t.Errorf("%d tinted rows, want the second of the body", stripes)
+	}
+	for _, o := range d.ops {
+		if o.k == 't' && o.s == "Before" {
+			if mid := o.x + o.w/2; math.Abs(mid-(cols[1]+cols[2])/2) > 1 {
+				t.Errorf("the head's middle %v, its column's %v", mid, (cols[1]+cols[2])/2)
+			}
+		}
+	}
+}
+
+// The coloured circles are drawn as shapes, a variation selector takes no room, the first two
+// levels of heading are set in the large size.
+func TestMarkdownMarksAndHeadings(t *testing.T) {
+	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
+	d := u.md("## Risk\n\U0001F534 high \u26a0\ufe0f now\n\n### Later", 400)
+	dots, large := 0, false
+	for _, o := range d.ops {
+		if o.k == 'o' {
+			dots++
+		}
+		if o.k == 't' && strings.ContainsRune(o.s, 0xFE0F) {
+			t.Errorf("a variation selector left in %q", o.s)
+		}
+		if o.k == 't' && o.s == "Risk" {
+			large = o.size == flintext.Large && o.bold
+		}
+		if o.k == 't' && o.s == "Later" && (o.size != mdSize || !o.bold) {
+			t.Errorf("a third-level heading: %+v", o)
+		}
+	}
+	if dots != 1 || !large {
+		t.Errorf("dots %d, large heading %v", dots, large)
 	}
 }
 
@@ -134,8 +231,12 @@ func TestRenderPages(t *testing.T) {
 		f.tab = tab
 		u = newUI(f.page.m, -1, -1, "", f.inputs)
 		f.scrollBoxes = nil
-		f.drawPage(u, 1200, 1500)
-		writeSVG(t, tab, u.p, 1200, 1500)
+		ph := 1500.0
+		if v, err := strconv.ParseFloat(os.Getenv("VCS_RENDER_H"), 64); err == nil && v > 0 { // a taller page
+			ph = v
+		}
+		f.drawPage(u, 1200, ph)
+		writeSVG(t, tab, u.p, 1200, ph)
 	}
 	f.cur, f.pageName = nil, "pr"
 	u = newUI(f.page.m, -1, -1, "", f.inputs)
