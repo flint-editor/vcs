@@ -116,6 +116,22 @@ func (u *ui) cbtn(x, y float64, icon, label string, bg, bd, fg flintext.Color, a
 	return w
 }
 
+// linkBtn: a quiet action in a row, its right edge at right: muted until the pointer is over it;
+// returns its width
+func (u *ui) linkBtn(right, y float64, icon, label, act string) float64 {
+	w := 8 + 12 + 6 + u.textW(flintext.Small, label) + 8
+	x := right - w
+	c := cMuted
+	if u.over(x, y, w, 24) {
+		u.rrect(x, y, w, 24, 5, cHover)
+		c = cFg
+	}
+	u.icon(icon, x+8, y+6, 12, c)
+	u.text(x+26, y, 24, flintext.Small, c, label, 0)
+	u.hit(x, y, w, 24, act)
+	return w
+}
+
 func (u *ui) cbtnW(icon, label string) float64 {
 	w := 24 + u.textW(flintext.Small, label)
 	if icon != "" {
@@ -444,44 +460,63 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		cx += cw + 8
 	}
 	y += 36
-	// the table
-	tx, tw := 14.0, w-28
-	colBy, colChk, colRev, colThr, colAct := 56.0, 100.0, 170.0, 100.0, 96.0
-	if tw < 900 {
+	// the table: a card, its head a band, the title taking the room the other columns leave
+	tx, tw := 24.0, w-48
+	top := y + 33
+	viewH := h - top - 44
+	if viewH < 60 {
+		viewH = 60
+	}
+	u.rrect(tx, y, tw, viewH+34, 8, cBorder)
+	u.rrect(tx+1, y+1, tw-2, viewH+32, 7, cBg)
+	u.rrect(tx+1, y+1, tw-2, 32, 7, cShade)
+	u.p.Rect(tx+1, y+32, tw-2, 1, cBorder)
+	colBy, colChk, colRev, colThr, colUpd := 150.0, 120.0, 170.0, 120.0, 108.0
+	if tw < 1000 {
+		colBy = 44 // the avatar alone
+	}
+	if tw < 820 {
 		colRev = 0
 	}
-	u.text(tx+40, y, 30, flintext.Small, cMuted, strings.ToUpper(f.w.PR), 0)
-	xr := tx + tw - colAct
-	xThr := xr - colThr
+	if tw < 640 {
+		colThr = 0
+	}
+	xEnd := tx + tw - 16
+	xUpd := xEnd - colUpd
+	xThr := xUpd - colThr
 	xRev := xThr - colRev
 	xChk := xRev - colChk
 	xBy := xChk - colBy
-	u.text(xBy, y, 30, flintext.Small, cMuted, "BY", 0)
-	u.text(xChk, y, 30, flintext.Small, cMuted, strings.ToUpper(f.w.Checks), 0)
-	if colRev > 0 {
-		u.text(xRev, y, 30, flintext.Small, cMuted, "REVIEW", 0)
+	xT := tx + 44
+	head := func(x float64, s string) { u.text(x, y+1, 32, flintext.Small, cMuted, strings.ToUpper(s), 0) }
+	head(xT, f.w.PR)
+	if colBy > 44 {
+		head(xBy, "Author")
 	}
-	u.text(xThr, y, 30, flintext.Small, cMuted, "THREADS", 0)
-	y += 30
-	u.hline(tx, y, tw)
-	top := y + 1
-	viewH := h - top - 34
+	head(xChk, f.w.Checks)
+	if colRev > 0 {
+		head(xRev, "Review")
+	}
+	if colThr > 0 {
+		head(xThr, f.w.Threads)
+	}
+	u.textR(xEnd, y+1, 32, flintext.Small, cMuted, "UPDATED")
 	if f.listErr != "" && len(f.list) == 0 {
-		u.text(tx+40, top+20, 20, flintext.Small, cErr, f.listErr, tw-80)
+		u.text(xT, top+16, 20, flintext.Small, cErr, f.listErr, tw-80)
 		return
 	}
 	if len(f.list) == 0 {
-		msg := "Nothing here"
 		if f.listBusy || f.list == nil {
-			msg = "Loading…"
+			u.loading(xT, top+16, 20, "Loading "+f.wordPRs()+"…")
+		} else {
+			u.text(xT, top+16, 20, flintext.Small, cMuted, "Nothing here", 0)
 		}
-		u.text(tx+40, top+20, 20, flintext.Small, cMuted, msg, 0)
 		return
 	}
-	rowH := 50.0
+	rowH := 56.0
 	contentH := float64(len(f.list)) * rowH
 	off := f.scrolled("list", tx, top, tw, viewH, contentH)
-	u.clip(tx, top, tw, viewH)
+	u.clip(tx+1, top, tw-2, viewH)
 	ry := top - off
 	for i := range f.list {
 		p := &f.list[i]
@@ -491,44 +526,64 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		}
 		hov := u.over(tx, ry, tw, rowH)
 		if hov {
-			u.rrect(tx, ry, tw, rowH-1, 6, cHover)
+			u.p.Rect(tx+1, ry, tw-2, rowH, cHover)
 		}
-		u.icon(prIcon(p.State), tx+12, ry+17, 16, prColor(p.State))
-		u.text(tx+40, ry+6, 20, flintext.Normal, cFg, p.Title, xBy-tx-56)
-		meta := f.w.Num + strconv.Itoa(p.Num) + " · " + p.Head + " → " + p.Base + " · " + ago(p.Updated)
-		u.text(tx+40, ry+27, 16, flintext.Small, cMuted, meta, xBy-tx-56)
-		u.avatar(xBy, ry+14, 22, p.Author)
+		if i > 0 {
+			u.p.Rect(xT, ry, tx+tw-xT-16, 1, cChip)
+		}
+		u.icon(prIcon(p.State), tx+16, ry+11, 16, prColor(p.State))
+		titleW := xBy - xT - 20
+		if p.State == "draft" {
+			titleW -= u.textW(flintext.Small, "Draft") + 14 + 8
+		}
+		tw1 := u.text(xT, ry+8, 22, flintext.Normal, cFg, p.Title, titleW)
+		if p.State == "draft" {
+			u.chip(xT+tw1+8, ry+9, "Draft", cMuted)
+		}
+		nw := u.text(xT, ry+31, 16, flintext.Small, cMuted, f.w.Num+strconv.Itoa(p.Num), 0)
+		u.text(xT+nw+10, ry+31, 16, flintext.Small, cDim, p.Head+" → "+p.Base, xBy-xT-nw-30)
+		u.avatar(xBy, ry+17, 22, p.Author)
+		if colBy > 44 {
+			u.text(xBy+30, ry, rowH, flintext.Small, cMuted, p.Author, colBy-40)
+		}
 		if l := checksLabel(p); l != "" {
-			u.icon(checksIcon(p.ChecksState), xChk, ry+18, 13, checksColor(p.ChecksState))
-			u.text(xChk+18, ry, rowH, flintext.Small, checksColor(p.ChecksState), l, colChk-24)
+			u.icon(checksIcon(p.ChecksState), xChk, ry+21.5, 13, checksColor(p.ChecksState))
+			u.text(xChk+19, ry, rowH, flintext.Small, checksColor(p.ChecksState), l, colChk-28)
 		} else {
 			u.text(xChk, ry, rowH, flintext.Small, cDim, "–", 0)
 		}
 		if colRev > 0 {
-			t, c := decisionText(p.Decision)
-			if p.State == "draft" {
-				t, c = "Draft", cMuted
+			if t, c := decisionText(p.Decision); t == "" || p.Decision == "" {
+				u.text(xRev, ry, rowH, flintext.Small, cDim, "–", 0)
+			} else {
+				u.chip(xRev, ry+18, t, c)
 			}
-			u.text(xRev, ry, rowH, flintext.Small, c, t, colRev-10)
 		}
-		tc := cMuted
-		if p.Unresolved > 0 {
-			tc = cWarn
+		if colThr > 0 {
+			switch {
+			case p.Unresolved > 0:
+				u.icon("cmt", xThr, ry+21.5, 13, cWarn)
+				u.text(xThr+19, ry, rowH, flintext.Small, cWarn, strconv.Itoa(p.Unresolved)+" open", colThr-28)
+			case p.ThreadCount > 0:
+				u.icon("check", xThr, ry+21.5, 13, cMuted)
+				u.text(xThr+19, ry, rowH, flintext.Small, cMuted, strconv.Itoa(p.ThreadCount)+" resolved", colThr-28)
+			default:
+				u.text(xThr, ry, rowH, flintext.Small, cDim, "–", 0)
+			}
 		}
-		u.icon("cmt", xThr, ry+18, 13, tc)
-		u.text(xThr+18, ry, rowH, flintext.Small, tc, fmt.Sprintf("%d / %d", p.Unresolved, p.ThreadCount), 0)
 		u.hit(tx, ry, tw, rowH, "open:"+strconv.Itoa(p.Num))
 		if hov {
-			u.iconBtn(xr+8, ry+11, "branch", cMuted, "checkout:"+strconv.Itoa(p.Num))
-			u.iconBtn(xr+38, ry+11, "eye", cMuted, "open:"+strconv.Itoa(p.Num))
-			u.iconBtn(xr+68, ry+11, "ext", cMuted, "url:"+p.URL)
+			// the row's actions, where its time was
+			u.iconBtn(xEnd-28, ry+14, "ext", cMuted, "url:"+p.URL)
+			u.iconBtn(xEnd-58, ry+14, "branch", cMuted, "checkout:"+strconv.Itoa(p.Num))
+		} else {
+			u.textR(xEnd, ry, rowH, flintext.Small, cMuted, ago(p.Updated))
 		}
-		u.hline(tx, ry+rowH-1, tw)
 		ry += rowH
 	}
 	u.unclip()
-	scrollbar(u, tx+tw-6, top, viewH, contentH, off)
-	u.text(tx+40, h-30, 30, flintext.Small, cDim, "Return opens · the branch button checks out in a terminal · unresolved / all threads", tw-80)
+	scrollbar(u, tx+tw-7, top, viewH, contentH, off)
+	u.text(tx+2, h-34, 30, flintext.Small, cDim, "Return opens · the branch button checks a "+f.w.PR+" out in a terminal", tw-4)
 }
 
 // scrolled: the region scrolls with the wheel; returns the offset
@@ -561,11 +616,11 @@ const barH = 96.0
 func (f *vcsExt) drawPR(u *ui, w, h float64) {
 	p := f.cur
 	if p == nil {
-		msg := "Loading…"
 		if f.prErr != "" {
-			msg = f.prErr
+			u.text(24, 24, 20, flintext.Small, cMuted, f.prErr, w-48)
+		} else {
+			u.loading(24, 24, 20, "Loading "+f.w.Num+strconv.Itoa(f.curNum)+"…")
 		}
-		u.text(24, 24, 20, flintext.Small, cMuted, msg, w-48)
 		return
 	}
 	// the body first; the bar and its menus are drawn over it
@@ -603,11 +658,25 @@ func (f *vcsExt) barButtons(u *ui, p *pr, w float64) (cmtX, revX, mrgX, mrgW flo
 	if n := len(f.pending[p.Num]); n > 0 {
 		badge = strconv.Itoa(n)
 	}
-	mrgW = u.splitW("Merge", "")
+	mrgW = f.mergeW(u, p)
 	mrgX = w - 16 - mrgW
 	revX = mrgX - 8 - f.midW(u, p, badge)
 	cmtX = revX - 8 - u.cbtnW("cmt", "Comment")
 	return
+}
+
+// mergeW: the last button's width: Merge ▾, or on a draft (which no host merges) Ready for review
+// for its author and a Draft chip for everyone else, or the state of one that is closed or merged
+func (f *vcsExt) mergeW(u *ui, p *pr) float64 {
+	switch {
+	case p.State == "draft" && f.midMode(p) == "manage":
+		return u.cbtnW("eye", "Ready for review")
+	case p.State == "draft":
+		return u.cbtnW(prIcon(p.State), "Draft")
+	case p.State == "open":
+		return u.splitW("Merge", "")
+	}
+	return u.cbtnW(prIcon(p.State), strings.Title(p.State))
 }
 
 // the middle button: Approve ▾ on others' pull requests, Manage ▾ on yours, Reopen when closed
@@ -746,9 +815,14 @@ func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 	default:
 		u.split(revX, y+4, "check", "Approve", badge, cPrimBg, cPrimBd, "approve", "menu:review")
 	}
-	if open {
+	switch {
+	case p.State == "draft" && f.midMode(p) == "manage":
+		u.cbtn(mrgX, y+4, "eye", "Ready for review", cPrimBg, cPrimBd, cWhite, "ready")
+	case p.State == "draft":
+		u.cbtn(mrgX, y+4, prIcon(p.State), "Draft", cChip, cBorder, cMuted, "")
+	case open:
 		u.split(mrgX, y+4, "merged", "Merge", "", cMergeBg, cMergeBd, "merge", "menu:merge")
-	} else {
+	default:
 		u.cbtn(mrgX, y+4, prIcon(p.State), strings.Title(p.State), cChip, cBorder, prColor(p.State), "")
 	}
 	if f.busy != "" {
@@ -790,7 +864,8 @@ func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 	rx -= 30
 	u.iconBtn(rx, ty+5, "dots", cMuted, "menu:more")
 	if f.prBusy {
-		u.textR(rx-8, ty, 38, flintext.Small, cDim, "syncing…")
+		tw := u.textR(rx-8, ty, 38, flintext.Small, cDim, "syncing…")
+		u.spinner(rx-8-tw-18, ty+13, 12)
 	}
 	u.hline(0, barH, w)
 }
@@ -1049,9 +1124,8 @@ func (f *vcsExt) drawOverview(u *ui, p *pr, x0, y0, w, h float64) {
 
 // card: a comment with its author and body; returns its height
 func (f *vcsExt) card(u *ui, x, y, w float64, author, when, body string, draw bool) float64 {
-	lines := u.paras(body, w-30-24, 40)
-	lh := u.metric(flintext.Small).LineHeight + 4
-	ch := 34 + 10 + float64(len(lines))*lh + 8
+	d := u.md(body, w-30-24)
+	ch := 34 + 10 + d.h + 10
 	if !draw {
 		return ch
 	}
@@ -1062,13 +1136,7 @@ func (f *vcsExt) card(u *ui, x, y, w float64, author, when, body string, draw bo
 	u.hline(bx+1, y+34, bw-2)
 	aw := u.text(bx+12, y, 34, flintext.Small, cFg, author, 0)
 	u.text(bx+12+aw+8, y, 34, flintext.Small, cMuted, when, bw-aw-40)
-	ty := y + 34 + 8
-	for _, ln := range lines {
-		if ln != "" {
-			u.p.Text(bx+12, ty, flintext.Small, flintext.Left, cFg, ln)
-		}
-		ty += lh
-	}
+	d.draw(u, bx+12, y+34+10)
 	return ch
 }
 
@@ -1078,18 +1146,17 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 	if withAvatar {
 		bx, bw = x+30, w-30
 	}
-	lh := u.metric(flintext.Small).LineHeight + 4
 	ch := 34.0
 	type cl struct {
-		c     *comment
-		lines []string
+		c *comment
+		d *mdDoc
 	}
 	var cls []cl
 	if !t.Resolved || f.focus == "reply:"+t.ID {
 		for i := range t.Comments {
-			ls := u.paras(t.Comments[i].Body, bw-24-32, 14)
-			cls = append(cls, cl{&t.Comments[i], ls})
-			ch += 10 + 18 + float64(len(ls))*lh
+			d := u.md(t.Comments[i].Body, bw-40-14)
+			cls = append(cls, cl{&t.Comments[i], d})
+			ch += 10 + 18 + 4 + d.h
 		}
 		ch += 10
 		replyKey := "reply:" + t.ID
@@ -1099,7 +1166,7 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 		}
 		ch += rh + 12
 	} else {
-		ch += 32
+		ch += 36
 	}
 	if !draw {
 		return ch
@@ -1124,24 +1191,28 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 	if t.Resolved {
 		chip, cc = "Resolved", cOK
 	}
-	if t.Outdated {
-		chip += " · outdated"
-	}
+	// the state, and Outdated in a chip of its own to its left
 	chW := u.textW(flintext.Small, chip) + 14
-	lw := u.text(bx+34, y, 34, flintext.Small, cAccent, loc, bw-34-chW-24)
+	chips := chW
+	if t.Outdated {
+		chips += 6 + u.textW(flintext.Small, "Outdated") + 14
+	}
+	lw := u.text(bx+34, y, 34, flintext.Small, cAccent, loc, bw-34-chips-24)
 	u.hit(bx+34, y+6, lw, 22, "diff:"+t.Path)
 	u.rrect(bx+bw-12-chW, y+7, chW, 20, 4, cChip)
 	u.text(bx+bw-12-chW+7, y+7, 20, flintext.Small, cc, chip, 0)
+	if t.Outdated {
+		u.chip(bx+bw-12-chips, y+7, "Outdated", cMuted)
+	}
 	cy := y + 34
 	if len(cls) == 0 {
 		// resolved and folded
 		who := ""
 		if len(t.Comments) > 0 {
-			who = t.Comments[0].Author + ": " + firstLine(t.Comments[0].Body)
+			who = t.Comments[0].Author + ": " + mdPlain(firstLine(t.Comments[0].Body))
 		}
-		u.text(bx+12, cy+4, 24, flintext.Small, cMuted, who, bw-24-110)
-		uw := u.cbtnW("undo", "Unresolve")
-		u.cbtn(bx+bw-12-uw, cy+1, "undo", "Unresolve", cChip, cBorder, cFg, "unresolve:"+t.ID)
+		uw := u.linkBtn(bx+bw-10, cy+6, "undo", "Unresolve", "unresolve:"+t.ID)
+		u.text(bx+12, cy, 36, flintext.Small, cMuted, who, bw-24-uw-12)
 		return ch
 	}
 	for _, c := range cls {
@@ -1149,13 +1220,9 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 		u.avatar(bx+12, cy, 20, c.c.Author)
 		aw := u.text(bx+40, cy, 18, flintext.Small, cFg, c.c.Author, 0)
 		u.text(bx+40+aw+8, cy, 18, flintext.Small, cMuted, ago(c.c.When), 0)
-		cy += 18
-		for _, ln := range c.lines {
-			if ln != "" {
-				u.p.Text(bx+40, cy+2, flintext.Small, flintext.Left, cFg, ln)
-			}
-			cy += lh
-		}
+		cy += 18 + 4
+		c.d.draw(u, bx+40, cy)
+		cy += c.d.h
 	}
 	cy += 10
 	replyKey := "reply:" + t.ID
@@ -1435,38 +1502,10 @@ func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 	u.hline(x0, top-1, w)
 	vh := y0 + h - top
 	rowH := 40.0
-	lh := u.metric(flintext.Mono).LineHeight
-	logLines := func(i int) []string {
-		k := checkKey(p.Checks[i])
-		if f.logFor != k {
-			return nil
-		}
-		if t, ok := f.logs[k]; ok {
-			ls := cleanLog(t)
-			if len(ls) > 400 {
-				ls = ls[len(ls)-400:]
-			}
-			return ls
-		}
-		return []string{"loading the log…"}
-	}
-	logH := func(i int) float64 {
-		ls := logLines(i)
-		if ls == nil {
-			return 0
-		}
-		n := float64(len(ls))
-		if n > 18 {
-			n = 18
-		}
-		return n*lh + 16 + 40 + 8
-	}
 	contentH := 8.0
 	for _, g := range groups {
 		contentH += 36
-		for _, i := range byGroup[g] {
-			contentH += rowH + logH(i)
-		}
+		contentH += float64(len(byGroup[g])) * rowH
 		contentH += 10
 	}
 	off := f.scrolled("checks", x0, top, w, vh, contentH)
@@ -1507,10 +1546,10 @@ func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 			if c.State == "skip" {
 				col, ic = cDim, "dot"
 			}
-			open := f.logFor == checkKey(c)
-			if open {
-				u.rrect(x0+16, y, w-32, rowH-2, 6, cActive)
-			} else if u.over(x0+16, y, w-32, rowH) {
+			// a check's log opens in an editor tab; one that never ran has none
+			reading := f.logFor == checkKey(c)
+			hasLog := c.ID > 0 && c.State != "skip"
+			if u.over(x0+16, y, w-32, rowH) {
 				u.rrect(x0+16, y, w-32, rowH-2, 6, cHover)
 			}
 			u.icon(ic, x0+28, y+12, 14, col)
@@ -1524,13 +1563,13 @@ func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 				bx -= 28
 				u.iconBtn(bx, y+5, "restart", cMuted, "rerun:"+strconv.Itoa(i))
 			}
-			if c.ID > 0 {
+			if hasLog {
 				bx -= 28
-				lc := cMuted
-				if open {
-					lc = cAccent
+				if reading {
+					u.spinner(bx+7, y+12, 14)
+				} else {
+					u.iconBtn(bx, y+5, "list", cMuted, "log:"+strconv.Itoa(i))
 				}
-				u.iconBtn(bx, y+5, "list", lc, "log:"+strconv.Itoa(i))
 			}
 			bx -= 12
 			if d := durText(c); d != "" {
@@ -1549,37 +1588,12 @@ func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 			if c.Summary != "" {
 				u.text(x0+52+nw+12, y, rowH, flintext.Small, cMuted, c.Summary, bx-(x0+52+nw+12)-8)
 			}
-			if c.ID > 0 {
+			if hasLog {
 				u.hit(x0+16, y, bx-x0-16, rowH, "log:"+strconv.Itoa(i))
 			} else if c.URL != "" {
 				u.hit(x0+16, y, bx-x0-16, rowH, "url:"+c.URL)
 			}
 			y += rowH
-			if ls := logLines(i); ls != nil {
-				bh := logH(i) - 8
-				u.rrect(x0+40, y, w-80, bh, 6, cBorder)
-				u.rrect(x0+41, y+1, w-82, bh-2, 5, cShade)
-				// the end of the log shows
-				shown := ls
-				if len(shown) > 18 {
-					shown = shown[len(shown)-18:]
-				}
-				ty := y + 8
-				for _, ln := range shown {
-					lc := cFg
-					l := strings.ToLower(ln)
-					if strings.Contains(l, "error") || strings.Contains(l, "fail") || strings.Contains(l, "panic") {
-						lc = cErr
-					}
-					u.p.Text(x0+52, ty, flintext.Mono, flintext.Left, lc, u.fit(flintext.Mono, ln, w-108))
-					ty += lh
-				}
-				by := y + bh - 38
-				u.text(x0+52, by, 30, flintext.Small, cMuted, fmt.Sprintf("last %d of %d lines", len(shown), len(ls)), 0)
-				ow := u.cbtnW("file", "Open full log")
-				u.cbtn(w-52-ow, by, "file", "Open full log", cChip, cBorder, cFg, "fulllog:"+strconv.Itoa(i))
-				y += bh + 8
-			}
 		}
 		y += 10
 	}

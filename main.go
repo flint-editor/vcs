@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ import (
 )
 
 type surface struct {
+	spin   bool // its last frame had a spinner
 	view   flintext.View
 	w, h   float64
 	m      flintext.Metrics
@@ -95,7 +97,7 @@ type vcsExt struct {
 	noteErr     bool
 
 	diffs  map[diffKey]bool
-	logFor string            // the check whose log shows
+	logFor string            // the check whose log is being read
 	logs   map[string]string // check key -> its log
 	gitOK  bool
 
@@ -112,16 +114,39 @@ func main() {
 	f.side.m, f.page.m = flintext.DefaultMetrics, flintext.DefaultMetrics
 	f.side.mx, f.side.my, f.page.mx, f.page.my = -1, -1, -1, -1
 	flintext.RunWith([]string{flintext.FeatureViews, flintext.FeatureViewTree, flintext.FeatureViewKeys, flintext.FeatureQuickInput,
-		flintext.FeatureTerminals, flintext.FeatureURLs, flintext.FeatureGitData, flintext.FeatureSecrets, "diff-notes"}, f)
+		flintext.FeatureTerminals, flintext.FeatureURLs, flintext.FeatureGitData, flintext.FeatureSecrets, "diff-notes",
+		// flint-personal, where the editor has them: a line comment is written in a box under the diff's
+		// line (its text comes as diff-comment-text), and a picture's text has bold sizes
+		"diff-compose", "picture-bold"}, f)
 }
 
 func (f *vcsExt) Ready(ext *flintext.Ext, project string) {
 	f.ext = ext
 	f.project = project
+	picBold = ext.Has("picture-bold")
 	f.gitOK = true
 	go f.connect()
 	go f.refresher()
 	go f.drawer()
+	go f.spinTicker()
+}
+
+// spinTicker: a surface that shows a spinner is drawn again while it does
+func (f *vcsExt) spinTicker() {
+	for range time.Tick(80 * time.Millisecond) {
+		f.mu.Lock()
+		any := false
+		if f.side.spin && f.side.view != 0 {
+			f.side.dirty, any = true, true
+		}
+		if f.page.spin && f.page.view != 0 {
+			f.page.dirty, any = true, true
+		}
+		f.mu.Unlock()
+		if any {
+			f.redraw()
+		}
+	}
 }
 
 func (f *vcsExt) Event(ext *flintext.Ext, ev flintext.Event) {
@@ -142,6 +167,8 @@ func (f *vcsExt) Event(ext *flintext.Ext, ev flintext.Event) {
 		}
 	case "diff-comment":
 		go f.onDiffComment(ev)
+	case "diff-comment-text":
+		go f.onDiffCommentText(ev)
 	}
 }
 
@@ -793,7 +820,12 @@ func (f *vcsExt) pageAction(act string) {
 		f.mu.Lock()
 		f.tab, f.menu = arg, ""
 		f.scroll["pr"] = 0
+		sel := f.selFile
 		f.mu.Unlock()
+		// Files changed is the changes: the chosen file's diff (the first, until one is chosen)
+		if arg == "files" && sel != "" {
+			f.openDiff(sel)
+		}
 	case "menu":
 		f.mu.Lock()
 		if f.menu == arg {
@@ -919,10 +951,7 @@ func (f *vcsExt) pageAction(act string) {
 		go f.loadPR(n, false)
 	case "log":
 		i, _ := strconv.Atoi(arg)
-		f.toggleLog(i)
-	case "fulllog":
-		i, _ := strconv.Atoi(arg)
-		f.fullLog(i)
+		f.openLog(i)
 	case "rerun":
 		i, _ := strconv.Atoi(arg)
 		f.rerun(i, "job")
@@ -943,6 +972,7 @@ func (f *vcsExt) pageAction(act string) {
 		f.selFile = arg
 		f.scroll["files"] = 0
 		f.mu.Unlock()
+		f.openDiff(arg)
 	case "diff":
 		f.openDiff(arg)
 	case "lineadd":
@@ -1025,7 +1055,7 @@ func (f *vcsExt) submitReview() {
 func (f *vcsExt) submitMerge() {
 	f.mu.Lock()
 	p := f.cur
-	if p == nil || !p.Loaded {
+	if p == nil || !p.Loaded || p.State != "open" {
 		f.mu.Unlock()
 		return
 	}
@@ -1377,6 +1407,51 @@ func (f *vcsExt) onDiffComment(ev flintext.Event) {
 	f.ensurePage(f.titleOf())
 }
 
+// onDiffCommentText: a comment written in the diff's own box (feature diff-compose):
+// "0 diff-comment-text REV1 REV2 SIDE L1 L2 single|review BASE64 PATH": it joins the pending review, or is
+// posted at once, and the page stays where it is
+func (f *vcsExt) onDiffCommentText(ev flintext.Event) {
+	a := ev.Args
+	if len(a) < 8 {
+		return
+	}
+	l1, _ := strconv.Atoi(a[3])
+	l2, _ := strconv.Atoi(a[4])
+	raw, err := base64.StdEncoding.DecodeString(a[6])
+	body := strings.TrimSpace(string(raw))
+	path := strings.Join(a[7:], " ")
+	if err != nil || body == "" || path == "" || l2 == 0 {
+		return
+	}
+	if l1 == 0 || l1 > l2 {
+		l1 = l2
+	}
+	c := newComment{Path: path, Side: a[2], Line: l2, Body: body}
+	if l1 < l2 {
+		c.StartLine = l1
+	}
+	f.mu.Lock()
+	// the diff is one this pull request's page opened
+	if f.cur == nil || !f.diffs[diffKey{a[0], a[1], path}] {
+		f.mu.Unlock()
+		f.toast("That diff is not of the "+f.wordPR()+" shown: the comment was not added", true)
+		return
+	}
+	if a[5] != "single" {
+		f.pending[f.curNum] = append(f.pending[f.curNum], c)
+		f.dirtyAll()
+		f.mu.Unlock()
+		f.pushNotes()
+		f.toast("Added to your review: submit it with Approve ▾", false)
+		f.redraw()
+		return
+	}
+	f.mu.Unlock()
+	f.act("Comment", func(ctx context.Context, h host, p *pr) error {
+		return h.Review(ctx, p, "comment", "", []newComment{c})
+	}, "Comment posted")
+}
+
 func (f *vcsExt) lineDone(single bool) {
 	f.mu.Lock()
 	nc := f.line
@@ -1485,6 +1560,11 @@ func (f *vcsExt) View(ext *flintext.Ext, view flintext.View, ev flintext.ViewEve
 		}
 		s.dirty = true
 	case "wheel":
+		if !isPage {
+			v := minf(f.scroll["side"]+ev.DY, f.scrollMax["side"])
+			f.scroll["side"] = maxf(v, 0)
+			s.dirty = true
+		}
 		if isPage {
 			if key := f.scrollKeyAt(ev.X, ev.Y); key != "" {
 				v := f.scroll[key] + ev.DY
@@ -1601,7 +1681,7 @@ func (f *vcsExt) drawer() {
 		if sv != 0 && f.side.dirty && f.side.w > 0 {
 			u := newUI(f.side.m, f.side.mx, f.side.my, "", nil)
 			f.drawSidebar(u, f.side.w, f.side.h)
-			f.side.hits, f.side.dirty = u.hits, false
+			f.side.hits, f.side.dirty, f.side.spin = u.hits, false, u.spun
 			f.side.hover = findHit(u.hits, f.side.mx, f.side.my)
 			sideP = u.p
 		}
@@ -1609,7 +1689,7 @@ func (f *vcsExt) drawer() {
 			u := newUI(f.page.m, f.page.mx, f.page.my, f.focus, f.inputs)
 			f.scrollBoxes = f.scrollBoxes[:0]
 			f.drawPage(u, f.page.w, f.page.h)
-			f.page.hits, f.page.dirty = u.hits, false
+			f.page.hits, f.page.dirty, f.page.spin = u.hits, false, u.spun
 			f.page.hover = findHit(u.hits, f.page.mx, f.page.my)
 			pageP = u.p
 		}
@@ -1713,7 +1793,9 @@ func (f *vcsExt) checkAt(i int) (check, bool) {
 	return f.cur.Checks[i], true
 }
 
-func (f *vcsExt) toggleLog(i int) {
+// openLog: a check's log, read from the host into a file of the state folder and opened in an
+// editor tab at its end; the row shows a spinner while it is read
+func (f *vcsExt) openLog(i int) {
 	c, ok := f.checkAt(i)
 	if !ok || c.ID == 0 {
 		return
@@ -1721,41 +1803,39 @@ func (f *vcsExt) toggleLog(i int) {
 	k := checkKey(c)
 	f.mu.Lock()
 	if f.logFor == k {
-		f.logFor = ""
 		f.mu.Unlock()
 		return
 	}
 	f.logFor = k
-	_, have := f.logs[k]
+	t, have := f.logs[k]
 	h := f.h
+	f.dirtyAll()
 	f.mu.Unlock()
-	if have && c.State != "pending" {
-		return
-	}
-	go func() {
+	f.redraw()
+	var err error
+	if !have || c.State == "pending" {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		t, err := h.JobLog(ctx, c)
+		t, err = h.JobLog(ctx, c)
 		cancel()
-		if err != nil {
-			t = "Could not read the log: " + errText(err)
-		}
-		f.mu.Lock()
-		f.logs[k] = t
-		f.dirtyAll()
-		f.mu.Unlock()
-		f.redraw()
-	}()
-}
-
-// fullLog: the whole log in a file of the state folder, opened in an editor tab
-func (f *vcsExt) fullLog(i int) {
-	c, ok := f.checkAt(i)
-	if !ok {
-		return
 	}
 	f.mu.Lock()
-	t := f.logs[checkKey(c)]
+	if f.logFor == k {
+		f.logFor = ""
+	}
+	if err == nil {
+		f.logs[k] = t
+	}
+	f.dirtyAll()
 	f.mu.Unlock()
+	f.redraw()
+	if err != nil {
+		msg := errText(err)
+		if strings.Contains(msg, "404") || strings.Contains(msg, "BlobNotFound") {
+			msg = "the host has no log for it (it did not run, or the log expired)"
+		}
+		f.toast(c.Name+": "+clip(msg, 160), true)
+		return
+	}
 	dir := filepath.Join(stateDir(), "logs")
 	os.MkdirAll(dir, 0o700)
 	name := strings.Map(func(r rune) rune {
