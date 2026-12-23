@@ -56,7 +56,49 @@ func statusColor(s string) flintext.Color {
 	return cWarn
 }
 
+// drawSidebar: the buttons on top and the sync line at the foot stay; what is between them scrolls
+// with the wheel when the place is shorter than its rows
 func (f *vcsExt) drawSidebar(u *ui, w, h float64) {
+	const top, foot = 36.0, 30.0
+	for pass := 0; pass < 2; pass++ {
+		contentH := f.sidebarBody(u, w, h, top-f.scroll["side"]) + f.scroll["side"] - top + 8
+		max := maxf(0, contentH-(h-foot-top))
+		f.scrollMax["side"] = max
+		if f.scroll["side"] <= max {
+			scrollbar(u, w-5, top, h-foot-top, contentH, f.scroll["side"])
+			break
+		}
+		// the place grew: the rows come back down, drawn anew
+		f.scroll["side"] = max
+		u.p, u.hits = &flintext.Picture{}, nil
+	}
+	// the foot
+	fy := h - foot
+	u.p.Rect(0, fy, w, foot, cPanel)
+	u.hline(8, fy, w-16)
+	if f.listBusy {
+		u.spinner(16, fy+9, 12)
+		u.text(34, fy, 30, flintext.Small, cMuted, "syncing…", w-46)
+	} else {
+		when := "not synced yet"
+		if !f.listAt.IsZero() {
+			when = "synced " + ago(f.listAt)
+		}
+		u.icon("clock", 16, fy+9, 12, cMuted)
+		u.text(34, fy, 30, flintext.Small, cMuted, when, w-46)
+	}
+}
+
+func (f *vcsExt) wordPRs() string {
+	if f.h == nil {
+		return "pull requests"
+	}
+	return lower(f.w.PRs)
+}
+
+// sidebarBody: the rows from y down, cut to the room between the top buttons and the foot;
+// returns the y under the last one
+func (f *vcsExt) sidebarBody(u *ui, w, h, y float64) float64 {
 	u.p.Rect(0, 0, w, h, cPanel)
 	r := f.remote()
 	kind := "GITHUB"
@@ -69,7 +111,8 @@ func (f *vcsExt) drawSidebar(u *ui, w, h float64) {
 		u.iconBtn(w-64, 4, "ext", cMuted, "web")
 	}
 	x, cw := 8.0, w-16
-	y := 36.0
+	u.clip(0, 36, w, maxf(h-30-36, 1))
+	defer u.unclip()
 
 	// the remote
 	u.rrect(x, y, cw, 46, 8, cBorder)
@@ -107,22 +150,37 @@ func (f *vcsExt) drawSidebar(u *ui, w, h float64) {
 	y += 46 + 12
 
 	if f.authErr != "" {
-		u.rrect(x, y, cw, 74, 8, cBorder)
-		u.rrect(x+1, y+1, cw-2, 72, 7, cBg)
-		lines := u.wrap(flintext.Small, f.authErr, cw-24, 2)
-		for i, ln := range lines {
-			u.text(x+12, y+8+float64(i)*16, 16, flintext.Small, cMuted, ln, 0)
-		}
+		// as tall as its text and its buttons, the buttons under one another where the place is narrow
+		lines := u.wrap(flintext.Small, f.authErr, cw-24, 5)
+		ty := 10 + float64(len(lines))*17
+		stack := f.canImport && u.tbtnW("gh", "Import from gh")+8+u.tbtnW("user", "Token") > cw-24
+		bh := 0.0
 		if f.h != nil {
-			bx := x + 12
-			if f.canImport {
-				bx += u.tbtn(bx, y+38, "gh", "Import from gh", true, false, "importgh") + 8
-				u.tbtn(bx, y+38, "user", "Token", false, false, "signin")
-			} else {
-				u.tbtn(bx, y+38, "user", "Sign in", true, false, "signin")
+			bh = 8 + 30
+			if stack {
+				bh += 6 + 30
 			}
 		}
-		y += 74 + 12
+		ch := ty + bh + 12
+		u.rrect(x, y, cw, ch, 8, cBorder)
+		u.rrect(x+1, y+1, cw-2, ch-2, 7, cBg)
+		for i, ln := range lines {
+			u.text(x+12, y+10+float64(i)*17, 17, flintext.Small, cMuted, ln, 0)
+		}
+		if f.h != nil {
+			bx, by := x+12, y+ty+8
+			if f.canImport {
+				bw := u.tbtn(bx, by, "gh", "Import from gh", true, false, "importgh")
+				if stack {
+					u.tbtn(bx, by+36, "user", "Token", false, false, "signin")
+				} else {
+					u.tbtn(bx+bw+8, by, "user", "Token", false, false, "signin")
+				}
+			} else {
+				u.tbtn(bx, by, "user", "Sign in", true, false, "signin")
+			}
+		}
+		y += ch + 12
 	}
 
 	// this branch
@@ -170,22 +228,9 @@ func (f *vcsExt) drawSidebar(u *ui, w, h float64) {
 	}
 
 	if f.pageName == "pr" && f.tab == "files" && f.cur != nil && f.page.view != 0 {
-		f.sideFiles(u, x, y, cw, h)
-	} else {
-		f.sideViews(u, x, y, cw)
+		return f.sideFiles(u, x, y, cw)
 	}
-
-	// the foot
-	fy := h - 30
-	u.hline(x, fy, cw)
-	when := "not synced yet"
-	if f.listBusy {
-		when = "syncing…"
-	} else if !f.listAt.IsZero() {
-		when = "synced " + ago(f.listAt)
-	}
-	u.icon("clock", 16, fy+9, 12, cMuted)
-	u.text(34, fy, 30, flintext.Small, cMuted, when, cw-30)
+	return f.sideViews(u, x, y, cw)
 }
 
 func (f *vcsExt) wordPR() string {
@@ -204,7 +249,7 @@ func (f *vcsExt) miniStat(u *ui, x, y float64, icon string, c flintext.Color, la
 	return x + 14 + tw + 10
 }
 
-func (f *vcsExt) sideViews(u *ui, x, y, cw float64) {
+func (f *vcsExt) sideViews(u *ui, x, y, cw float64) float64 {
 	title := "PULL REQUESTS"
 	if f.h != nil {
 		title = strings.ToUpper(f.w.PRs)
@@ -230,11 +275,11 @@ func (f *vcsExt) sideViews(u *ui, x, y, cw float64) {
 		u.hit(x, y, cw, 28, "view:"+string(r.k))
 		y += 29
 	}
+	return y
 }
 
-func (f *vcsExt) sideFiles(u *ui, x, y, cw, h float64) {
+func (f *vcsExt) sideFiles(u *ui, x, y, cw float64) float64 {
 	p := f.cur
-	viewedN := 0
 	u.text(16, y, 18, flintext.Small, cMuted, "FILES CHANGED", 0)
 	u.textR(x+cw-8, y, 18, flintext.Small, cMuted, strconv.Itoa(len(p.Files)))
 	y += 22
@@ -247,13 +292,7 @@ func (f *vcsExt) sideFiles(u *ui, x, y, cw, h float64) {
 	for _, c := range f.pending[p.Num] {
 		threads[c.Path] += 0
 	}
-	_ = viewedN
-	maxY := h - 40
 	for _, fl := range p.Files {
-		if y+26 > maxY {
-			u.text(16, y, 20, flintext.Small, cDim, "more in Files changed", 0)
-			break
-		}
 		lit := f.selFile == fl.Path
 		if lit {
 			u.rrect(x, y, cw, 26, 6, cActive)
@@ -283,4 +322,5 @@ func (f *vcsExt) sideFiles(u *ui, x, y, cw, h float64) {
 		u.hit(x, y, cw, 26, "file:"+fl.Path)
 		y += 27
 	}
+	return y
 }

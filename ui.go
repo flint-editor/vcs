@@ -6,6 +6,7 @@ package main
 import (
 	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/flint-editor/extension-protocol/go/flintext"
@@ -49,6 +50,7 @@ type ui struct {
 	focus          string // the input with the keyboard
 	inputs         map[string]string
 	clipOn         bool // hits are cut to the clip rectangle
+	spun           bool // a spinner was drawn: the frame is drawn again shortly
 	cx, cy, cw, ch float64
 }
 
@@ -247,6 +249,27 @@ func (u *ui) chip(x, y float64, text string, c flintext.Color) float64 {
 	u.rrect(x, y, w, 20, 4, cChip)
 	u.text(x+7, y, 20, flintext.Small, c, text, 0)
 	return w
+}
+
+// spinner: an arc going round a faint ring while something loads
+func (u *ui) spinner(x, y, size float64) {
+	u.spun = true
+	r := size / 2
+	cx, cy := x+r, y+r
+	u.p.Ring(cx, cy, r-1, 1.6, cChip)
+	a0 := float64(time.Now().UnixMilli()%900) / 900 * 2 * math.Pi
+	pts := make([][2]float64, 0, 9)
+	for i := 0; i <= 8; i++ {
+		a := a0 + float64(i)/8*math.Pi*0.6
+		pts = append(pts, [2]float64{cx + (r-1)*math.Cos(a), cy + (r-1)*math.Sin(a)})
+	}
+	u.p.Poly(1.8, cAccent, pts)
+}
+
+// loading: a spinner and what is loading; returns the width
+func (u *ui) loading(x, y, h float64, label string) float64 {
+	u.spinner(x, y+(h-14)/2, 14)
+	return 22 + u.text(x+22, y, h, flintext.Small, cMuted, label, 0)
 }
 
 func (u *ui) dot(x, y float64, c flintext.Color) { u.p.Circle(x+4, y+4, 4, c) }
