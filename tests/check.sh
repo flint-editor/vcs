@@ -27,8 +27,23 @@ dir=$work/$owner/$name
 mkdir -p "$dir/bin"
 sh tests/layout.sh "$dir"  # what the release ships: the manifest, the icon, themes/, icon-themes/, ...
 CGO_ENABLED=0 go build -o "$dir/bin/$name-$target" .
+# The published checker does not know what only flint-personal has (the rail place, the vtitle and
+# vfront requests): those checks fail there and are named, not counted. Any other failure fails.
+known='place "rail" is not|unknown request "vtitle"|unknown request "vfront"'
+set +e
 if [ -n "$FLINT_EXT_CHECK" ]; then
-    "$FLINT_EXT_CHECK" "$dir"
+    "$FLINT_EXT_CHECK" "$dir" > "$work/out" 2>&1
 else
-    go run github.com/flint-editor/extension-protocol/conformance/ext@latest "$dir"
+    go run github.com/flint-editor/extension-protocol/conformance/ext@latest "$dir" > "$work/out" 2>&1
 fi
+rc=$?
+set -e
+cat "$work/out"
+[ "$rc" = 0 ] && exit 0
+grep -q '^FAIL' "$work/out" || exit "$rc"   # it did not run: not a failed check
+if grep '^FAIL' "$work/out" | grep -Eqv "$known"; then
+    echo "conformance: failed checks:"
+    grep '^FAIL' "$work/out" | grep -Ev "$known"
+    exit 1
+fi
+echo "conformance: only checks of flint-personal features failed ($(grep -c '^FAIL' "$work/out")): the published checker does not know them"
