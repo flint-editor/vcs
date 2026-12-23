@@ -8,6 +8,7 @@ package main
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,7 +23,7 @@ type mdSpan struct {
 }
 
 type mdOp struct {
-	k          byte // r: rounded rectangle, t: text, c: a check mark
+	k          byte // r: rounded rectangle, t: text, c: a check mark, o: a filled circle
 	x, y, w, h float64
 	r          float64
 	c          flintext.Color
@@ -57,6 +58,7 @@ var (
 	mdURLRe     = regexp.MustCompile(`^https?://[^\s<>]+`)
 	mdHeadRe    = regexp.MustCompile(`^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$`)
 	mdItemRe    = regexp.MustCompile(`^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$`)
+	mdJoinRe    = regexp.MustCompile("[\\x{FE0E}\\x{FE0F}\\x{200D}]") // variation selectors, the joiner: no room of their own
 	mdSepRe     = regexp.MustCompile(`^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
 )
 
@@ -89,6 +91,8 @@ func (d *mdDoc) draw(u *ui, ox, oy float64) {
 			u.p.RRect(x, y, o.w, o.h, o.r, o.c)
 		case 'c':
 			u.icon("check", x, y, o.w, o.c)
+		case 'o':
+			u.p.Circle(x+o.w/2, y+o.h/2, o.w/2, o.c)
 		case 't':
 			ty := y + (o.h-u.metric(o.size).LineHeight)/2
 			switch {
@@ -319,42 +323,162 @@ func mdPlain(s string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-func mdLen(spans []mdSpan) int {
-	n := 0
-	for _, sp := range spans {
-		n += utf8.RuneCountInString(sp.t)
-		if sp.code {
-			n++
-		}
-	}
-	return n
+// mdDots: the coloured circles people mark a line with, drawn as shapes (the editor's fonts have
+// no colour pictures)
+var mdDots = map[rune]flintext.Color{0x1F534: "#d1343f", 0x1F7E0: "#e8811c", 0x1F7E1: "#e3b21f", 0x1F7E2: "#2da44e",
+	0x1F535: "#2f7de1", 0x1F7E3: "#8250df", 0x1F7E4: "#8a5a3c", 0x26AB: "#30363d", 0x26AA: "#c9d1d9"}
+
+// mdNoColour: flint finds no glyph for the pictographs from U+1F000 here (macOS has them only in
+// its colour font, which flint's rasterizer does not read)
+var mdNoColour = runtime.GOOS == "darwin"
+
+// mdWide: a pictograph, two cells wide and set on its own (its glyph comes from another font)
+func mdWide(r rune) bool {
+	return r >= 0x1F000 && r <= 0x1FAFF || r >= 0x2600 && r <= 0x27BF || r >= 0x2B00 && r <= 0x2BFF
 }
 
-// mdFlow: spans wrapped at maxw from (x, y); returns the height taken
+// mdTok: a piece of a line that is never cut where it fits: a word, a code span, a pictograph
+type mdTok struct {
+	sp    *mdSpan
+	s     string
+	space bool // a space before it: a line may end there
+	cells int
+	wide  bool
+}
+
+// mdToks: the spans' pieces. Variation selectors and joiners take no room and are left out
+func mdToks(spans []mdSpan) []mdTok {
+	var out []mdTok
+	space := false
+	add := func(sp *mdSpan, s string, cells int, wide bool) {
+		out = append(out, mdTok{sp: sp, s: s, space: space && len(out) > 0, cells: cells, wide: wide})
+		space = false
+	}
+	for i := range spans {
+		sp := &spans[i]
+		if sp.code {
+			add(sp, sp.t, utf8.RuneCountInString(sp.t), false)
+			continue
+		}
+		if strings.HasPrefix(sp.t, " ") {
+			space = true
+		}
+		for j, word := range strings.Fields(sp.t) {
+			if j > 0 {
+				space = true
+			}
+			var run []rune
+			for _, r := range word {
+				switch {
+				case r == 0xFE0F || r == 0xFE0E || r == 0x200D:
+				case r >= 0x1F000 && mdNoColour && mdDots[r] == "":
+					// no font of this system's that flint reads has it: left out, not an empty box
+				case mdWide(r):
+					if len(run) > 0 {
+						add(sp, string(run), len(run), false)
+						run = run[:0]
+					}
+					add(sp, string(r), 2, true)
+				default:
+					run = append(run, r)
+				}
+			}
+			if len(run) > 0 {
+				add(sp, string(run), len(run), false)
+			}
+		}
+		if strings.HasSuffix(sp.t, " ") {
+			space = true
+		}
+	}
+	return out
+}
+
+func (u *ui) mdTokW(t *mdTok, sadv float64) float64 {
+	if t.sp.code {
+		return float64(t.cells)*sadv + 8
+	}
+	return float64(t.cells) * sadv
+}
+
+// mdMeasure: a line's width set on one line, and the width of its widest run without a space (what
+// a column must have for the line to wrap between words only)
+func (u *ui) mdMeasure(spans []mdSpan, size string) (nat, min float64) {
+	sadv := u.metric(size).Advance
+	toks := mdToks(spans)
+	run := 0.0
+	for i := range toks {
+		w := u.mdTokW(&toks[i], sadv)
+		if toks[i].space {
+			nat += sadv
+			run = 0
+		}
+		nat += w
+		if run += w; run > min {
+			min = run
+		}
+	}
+	return nat, min
+}
+
+// mdFlow: spans wrapped at maxw from (x, y); returns the height taken. A line ends at a space: what
+// stands against a code span (a comma, a bracket) stays with it
 func (u *ui) mdFlow(d *mdDoc, spans []mdSpan, x, y, maxw float64, size string, col flintext.Color, bold bool) float64 {
 	lh := u.metric(size).LineHeight + 4
 	sadv := u.metric(size).Advance
 	if sadv <= 0 || maxw < 4*sadv {
 		return 0
 	}
+	toks := mdToks(spans)
 	cx, cy := 0.0, y
-	space, any := false, false
 	merge := -1 // the text op a next word of the same kind joins
-	put := func(sp *mdSpan, word string) {
-		tsize, adv, pad := size, sadv, 0.0
+	for i := range toks {
+		t := &toks[i]
+		sp := t.sp
+		adv, pad := sadv, 0.0
 		if sp.code {
-			tsize, adv, pad = flintext.Mono, u.metric(flintext.Mono).Advance, 4
-			if adv <= 0 {
-				tsize, adv = size, sadv
+			pad = 4
+		}
+		gap := 0.0
+		if t.space && cx > 0 {
+			gap = sadv
+		}
+		if i == 0 || t.space { // the run to the next space, kept on a line where a line holds it
+			run := 0.0
+			for j := i; j < len(toks) && (j == i || !toks[j].space); j++ {
+				run += u.mdTokW(&toks[j], sadv)
+			}
+			if cx > 0 && cx+gap+run > maxw && run <= maxw {
+				cx, cy, gap, merge = 0, cy+lh, 0, -1
 			}
 		}
-		rs := []rune(word)
+		c := col
+		if sp.link != "" {
+			c = cAccent
+		}
+		link := ""
+		if strings.HasPrefix(sp.link, "http://") || strings.HasPrefix(sp.link, "https://") {
+			link = sp.link
+		}
+		b := bold || sp.bold
+		if t.wide {
+			ww := 2 * sadv
+			if cx+gap+ww > maxw && cx > 0 {
+				cx, cy, gap = 0, cy+lh, 0
+			}
+			if dot, ok := mdDots[[]rune(t.s)[0]]; ok {
+				r := minf(sadv*0.8, lh*0.3)
+				d.ops = append(d.ops, mdOp{k: 'o', x: x + cx + gap + sadv - r, y: cy + lh/2 - r, w: 2 * r, h: 2 * r, c: dot})
+			} else {
+				d.ops = append(d.ops, mdOp{k: 't', x: x + cx + gap, y: cy, w: ww, h: lh, c: c, size: size, s: t.s, link: link})
+			}
+			cx += gap + ww
+			merge = -1
+			continue
+		}
+		rs := []rune(t.s)
 		for len(rs) > 0 {
 			ww := float64(len(rs))*adv + 2*pad
-			gap := 0.0
-			if space && cx > 0 {
-				gap = sadv
-			}
 			if cx+gap+ww > maxw && cx > 0 {
 				cx, cy, gap, merge = 0, cy+lh, 0, -1
 			}
@@ -368,24 +492,15 @@ func (u *ui) mdFlow(d *mdDoc, spans []mdSpan, x, y, maxw float64, size string, c
 				ww = float64(per)*adv + 2*pad
 			}
 			rs = rs[len(part):]
-			c := col
-			if sp.link != "" {
-				c = cAccent
-			}
-			link := ""
-			if strings.HasPrefix(sp.link, "http://") || strings.HasPrefix(sp.link, "https://") {
-				link = sp.link
-			}
-			b := bold || sp.bold
 			if m := merge; m >= 0 && !sp.code && gap > 0 && d.ops[m].c == c && d.ops[m].bold == b &&
 				d.ops[m].strike == sp.strike && d.ops[m].link == link {
 				d.ops[m].s += " " + string(part)
 				d.ops[m].w += gap + ww
 			} else {
 				if sp.code {
-					d.rect(x+cx+gap, cy+(lh-18)/2, ww, 18, 4, cChip)
+					d.rect(x+cx+gap, cy+2.5, ww, lh-5, 4, cChip)
 				}
-				d.ops = append(d.ops, mdOp{k: 't', x: x + cx + gap + pad, y: cy, w: ww - 2*pad, h: lh, c: c, size: tsize,
+				d.ops = append(d.ops, mdOp{k: 't', x: x + cx + gap + pad, y: cy, w: ww - 2*pad, h: lh, c: c, size: size,
 					s: string(part), bold: b, strike: sp.strike, link: link})
 				merge = -1
 				if !sp.code {
@@ -393,32 +508,13 @@ func (u *ui) mdFlow(d *mdDoc, spans []mdSpan, x, y, maxw float64, size string, c
 				}
 			}
 			cx += gap + ww
-			space, any = false, true
+			gap = 0
 			if len(rs) > 0 {
 				cx, cy, merge = 0, cy+lh, -1
 			}
 		}
 	}
-	for i := range spans {
-		sp := &spans[i]
-		if sp.code {
-			put(sp, sp.t)
-			continue
-		}
-		if strings.HasPrefix(sp.t, " ") {
-			space = true
-		}
-		for j, word := range strings.Fields(sp.t) {
-			if j > 0 {
-				space = true
-			}
-			put(sp, word)
-		}
-		if strings.HasSuffix(sp.t, " ") {
-			space = true
-		}
-	}
-	if !any {
+	if len(toks) == 0 {
 		return 0
 	}
 	return cy + lh - y
@@ -502,12 +598,16 @@ func (u *ui) mdBlocks(d *mdDoc, lines []string, x, y, w float64, col flintext.Co
 			continue
 		}
 		if blank {
-			gap(10)
+			gap(12)
 			blank = false
 		}
 		// fenced code
 		if fence := mdFence(ln); fence != "" {
 			ind := mdIndent(ln)
+			lang := strings.TrimSpace(strings.TrimLeft(strings.TrimLeft(ln, " "), fence[:1]))
+			if k := strings.IndexAny(lang, " {"); k >= 0 {
+				lang = lang[:k]
+			}
 			var code []string
 			for i++; i < len(lines) && !strings.HasPrefix(strings.TrimLeft(lines[i], " "), fence); i++ {
 				l := lines[i]
@@ -516,7 +616,7 @@ func (u *ui) mdBlocks(d *mdDoc, lines []string, x, y, w float64, col flintext.Co
 				} else {
 					l = l[n:]
 				}
-				code = append(code, strings.TrimRight(l, " "))
+				code = append(code, strings.TrimRight(mdJoinRe.ReplaceAllString(l, ""), " "))
 			}
 			madv, mlh := u.metric(flintext.Mono).Advance, u.metric(flintext.Mono).LineHeight+3
 			size := flintext.Mono
@@ -540,15 +640,22 @@ func (u *ui) mdBlocks(d *mdDoc, lines []string, x, y, w float64, col flintext.Co
 				}
 			}
 			gap(4)
-			bh := float64(len(rows))*mlh + 16
-			d.rect(x, y, w, bh, 6, cBorder)
-			d.rect(x+1, y+1, w-2, bh-2, 5, cBg)
+			top := 12.0 // the block's language over its lines
+			if lang != "" {
+				top += u.metric(flintext.Small).LineHeight + 4
+			}
+			bh := float64(len(rows))*mlh + top + 12
+			d.rect(x, y, w, bh, 6, cStripe)
+			if lang != "" {
+				d.ops = append(d.ops, mdOp{k: 't', x: x + 12, y: y + 8, w: float64(utf8.RuneCountInString(lang)) * u.metric(flintext.Small).Advance,
+					h: u.metric(flintext.Small).LineHeight, c: cMuted, size: flintext.Small, s: lang})
+			}
 			for j, row := range rows {
 				t := strings.TrimLeft(row, " ")
 				if t == "" {
 					continue
 				}
-				d.ops = append(d.ops, mdOp{k: 't', x: x + 12 + float64(len(row)-len(t))*madv, y: y + 8 + float64(j)*mlh,
+				d.ops = append(d.ops, mdOp{k: 't', x: x + 12 + float64(len(row)-len(t))*madv, y: y + top + float64(j)*mlh,
 					w: float64(utf8.RuneCountInString(t)) * madv, h: mlh, c: col, size: size, s: t})
 			}
 			y += bh + 4
@@ -557,15 +664,20 @@ func (u *ui) mdBlocks(d *mdDoc, lines []string, x, y, w float64, col flintext.Co
 		}
 		// a heading
 		if m := mdHeadRe.FindStringSubmatch(ln); m != nil {
-			// the editor's font has one size: a heading is bold, the first two levels over a rule
-			gap(8)
-			y += u.mdFlow(d, mdInline(m[2]), x, y, w, mdSize, cFg, true)
-			if len(m[1]) <= 2 {
-				d.rect(x, y+3, w, 1, 0, cBorder)
-				y += 8
-			} else {
-				y += 2
+			// bold, the first two levels in the large size over a rule (the editor's font has one size)
+			gap(10)
+			size := mdSize
+			if len(m[1]) <= 2 && u.metric(flintext.Large).Advance > 0 {
+				size = flintext.Large
 			}
+			y += u.mdFlow(d, mdInline(m[2]), x, y, w, size, cFg, true)
+			if len(m[1]) <= 2 {
+				d.rect(x, y+4, w, 1, 0, cBorder)
+				y += 15
+			} else {
+				y += 5
+			}
+			blank = false
 			itemX = -1
 			continue
 		}
@@ -604,7 +716,7 @@ func (u *ui) mdBlocks(d *mdDoc, lines []string, x, y, w float64, col flintext.Co
 		// a list item
 		if m := mdItemRe.FindStringSubmatch(ln); m != nil {
 			level := minInt(len(m[1])/2, 6)
-			ix := x + float64(level)*16
+			ix := x + 6 + float64(level)*18
 			text := m[3]
 			tx := ix + 14
 			switch {
@@ -652,10 +764,10 @@ func minInt(a, b int) int {
 	return b
 }
 
-// mdTable: rows[0] the head; the columns as wide as their text where the table fits, else the
-// widest ones share what is left and wrap
+// mdTable: rows[0] the head, bold and centred; every other row of the body tinted. The columns are
+// as wide as their text where the table fits; else each has its widest word and they share the rest
+// by how much text they hold, so a column of short labels stays narrow
 func (u *ui) mdTable(d *mdDoc, rows [][]string, x, y, w float64, col flintext.Color) float64 {
-	adv := u.metric(mdSize).Advance
 	n := 0
 	for _, r := range rows {
 		if len(r) > n {
@@ -665,38 +777,37 @@ func (u *ui) mdTable(d *mdDoc, rows [][]string, x, y, w float64, col flintext.Co
 	if n == 0 {
 		return y
 	}
-	const pad = 10.0
+	const padX, padY = 13.0, 6.0
+	lh := u.metric(mdSize).LineHeight + 4
 	cells := make([][][]mdSpan, len(rows))
-	nat := make([]float64, n)
+	nat, min := make([]float64, n), make([]float64, n)
 	for i, r := range rows {
 		cells[i] = make([][]mdSpan, n)
 		for j := 0; j < n && j < len(r); j++ {
 			cells[i][j] = mdInline(r[j])
-			if cw := float64(mdLen(cells[i][j])+1)*adv + 2*pad; cw > nat[j] {
-				nat[j] = cw
-			}
+			a, b := u.mdMeasure(cells[i][j], mdSize)
+			nat[j], min[j] = maxf(nat[j], a), maxf(min[j], b)
 		}
 	}
+	inner := w - float64(n)*2*padX - 1
+	sumNat, sumMin := 0.0, 0.0
+	for j := range nat {
+		min[j] = minf(min[j], inner/float64(n)) // a word wider than its share is cut
+		nat[j] = maxf(nat[j], min[j])
+		sumNat += nat[j]
+		sumMin += min[j]
+	}
 	cw := make([]float64, n)
-	left, free := w, n
-	fixed := make([]bool, n)
-	for free > 0 {
-		share, changed := left/float64(free), false
-		for j := range nat {
-			if !fixed[j] && nat[j] <= share {
-				cw[j], fixed[j], changed = nat[j], true, true
-				left -= nat[j]
-				free--
-			}
+	for j := range cw {
+		switch {
+		case sumNat <= inner:
+			cw[j] = nat[j]
+		case sumNat > sumMin:
+			cw[j] = min[j] + (inner-sumMin)*(nat[j]-min[j])/(sumNat-sumMin)
+		default:
+			cw[j] = inner / float64(n)
 		}
-		if !changed {
-			for j := range nat {
-				if !fixed[j] {
-					cw[j] = maxf(share, 6*adv+2*pad)
-				}
-			}
-			break
-		}
+		cw[j] += 2 * padX
 	}
 	tw := 0.0
 	for _, c := range cw {
@@ -705,20 +816,35 @@ func (u *ui) mdTable(d *mdDoc, rows [][]string, x, y, w float64, col flintext.Co
 	y0 := y
 	var lineYs []float64
 	for i := range rows {
-		var tmp mdDoc
-		rh := u.metric(mdSize).LineHeight + 4
+		docs := make([]mdDoc, n)
+		hs := make([]float64, n)
+		rh := lh
+		for j := 0; j < n; j++ {
+			// a hair more than the column, so a line exactly as wide as it is not wrapped by rounding
+			hs[j] = u.mdFlow(&docs[j], cells[i][j], 0, 0, cw[j]-2*padX+0.01, mdSize, col, i == 0)
+			rh = maxf(rh, hs[j])
+		}
+		rh += 2 * padY
+		if i > 0 && i%2 == 0 {
+			d.rect(x, y, tw, rh, 0, cStripe)
+		}
 		cx := x
 		for j := 0; j < n; j++ {
-			if h := u.mdFlow(&tmp, cells[i][j], cx+pad, y+5, cw[j]-2*pad, mdSize, col, i == 0); h > rh {
-				rh = h
+			dx, dy := cx+padX, y+padY+(rh-2*padY-hs[j])/2 // a cell's text in the middle of its row
+			if i == 0 && hs[j] <= lh+0.01 {               // a one-line head in the middle of its column
+				used := 0.0
+				for _, o := range docs[j].ops {
+					used = maxf(used, o.x+o.w)
+				}
+				dx += maxf(0, (cw[j]-2*padX-used)/2)
+			}
+			for _, o := range docs[j].ops {
+				o.x += dx
+				o.y += dy
+				d.ops = append(d.ops, o)
 			}
 			cx += cw[j]
 		}
-		rh += 10
-		if i == 0 {
-			d.rect(x, y, tw, rh, 0, cChip)
-		}
-		d.ops = append(d.ops, tmp.ops...)
 		y += rh
 		lineYs = append(lineYs, y)
 	}

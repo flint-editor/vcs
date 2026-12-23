@@ -29,6 +29,7 @@ var (
 	cActive  = flintext.Color("#8f9df52e") // a chosen row or button: the accent, faint
 	cActiveB = flintext.Color("#8f9df59a") //   its outline
 	cChip    = flintext.Color("#8080802b") // chips, badges, quiet buttons
+	cStripe  = flintext.Color("#80808016") // a table's every other row, a block of code
 	cHover   = flintext.Color("#80808022")
 	cDanger  = flintext.Color("#e5919022") // a failed log row
 	cDim     = flintext.Color("#80808099") // text quieter than muted (anonymous volumes, dashes)
