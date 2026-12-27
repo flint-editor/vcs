@@ -72,8 +72,8 @@ func newUI(m flintext.Metrics, mx, my float64, focus string, inputs map[string]s
 
 // rrect: a filled rounded rectangle. flint rasterizes a shape over its whole box, which for a card
 // or a log box is most of a frame's time; a large one is drawn as plain rectangles (which flint
-// fills directly) and a quarter disc in each corner, the pieces side by side so a translucent
-// color is laid once everywhere
+// fills directly) and a disc in each corner; for a translucent color a quarter disc, the pieces
+// side by side so the color is laid once everywhere
 func (u *ui) rrect(x, y, w, h, r float64, c flintext.Color) {
 	if r < 1 || w*h < 6000 || w < 2*r+2 || h < 2*r+2 {
 		u.p.RRect(x, y, w, h, r, c)
@@ -84,10 +84,25 @@ func (u *ui) rrect(x, y, w, h, r float64, c flintext.Color) {
 	u.p.Rect(x+r, y, x1-x-2*r, y1-y, c)
 	u.p.Rect(x, y+r, r, y1-y-2*r, c)
 	u.p.Rect(x1-r, y+r, r, y1-y-2*r, c)
+	if opaque(c) {
+		// whole discs: a quarter's straight sides are smoothed where the interface's zoom puts
+		// them between pixels, and what is under the card shows through the seam as a tick
+		u.p.Circle(x+r, y+r, r, c)
+		u.p.Circle(x1-r, y+r, r, c)
+		u.p.Circle(x1-r, y1-r, r, c)
+		u.p.Circle(x+r, y1-r, r, c)
+		return
+	}
 	u.p.Pie(x+r, y+r, r, 270, 360, c)
 	u.p.Pie(x1-r, y+r, r, 0, 90, c)
 	u.p.Pie(x1-r, y1-r, r, 90, 180, c)
 	u.p.Pie(x+r, y1-r, r, 180, 270, c)
+}
+
+// opaque: a theme color's name, or #rrggbb with no alpha or a full one
+func opaque(c flintext.Color) bool {
+	s := string(c)
+	return len(s) == 0 || s[0] != '#' || len(s) != 9 || s[7:] == "ff"
 }
 
 func (u *ui) hit(x, y, w, h float64, act string) {
