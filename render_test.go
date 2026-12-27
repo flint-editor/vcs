@@ -149,11 +149,11 @@ func TestMarkdownTable(t *testing.T) {
 }
 
 // The coloured circles are drawn as shapes, a variation selector takes no room, the first two
-// levels of heading are set in the large size.
+// levels of heading are bold in the text's own font (not the interface's large size).
 func TestMarkdownMarksAndHeadings(t *testing.T) {
 	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
 	d := u.md("## Risk\n\U0001F534 high \u26a0\ufe0f now\n\n### Later", 400)
-	dots, large := 0, false
+	dots, head := 0, false
 	for _, o := range d.ops {
 		if o.k == 'o' {
 			dots++
@@ -162,14 +162,14 @@ func TestMarkdownMarksAndHeadings(t *testing.T) {
 			t.Errorf("a variation selector left in %q", o.s)
 		}
 		if o.k == 't' && o.s == "Risk" {
-			large = o.size == flintext.Large && o.bold
+			head = o.size == mdSize && o.bold
 		}
 		if o.k == 't' && o.s == "Later" && (o.size != mdSize || !o.bold) {
 			t.Errorf("a third-level heading: %+v", o)
 		}
 	}
-	if dots != 1 || !large {
-		t.Errorf("dots %d, large heading %v", dots, large)
+	if dots != 1 || !head {
+		t.Errorf("dots %d, heading in the text's font and bold %v", dots, head)
 	}
 }
 

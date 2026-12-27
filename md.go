@@ -664,13 +664,10 @@ func (u *ui) mdBlocks(d *mdDoc, lines []string, x, y, w float64, col flintext.Co
 		}
 		// a heading
 		if m := mdHeadRe.FindStringSubmatch(ln); m != nil {
-			// bold, the first two levels in the large size over a rule (the editor's font has one size)
+			// bold in the text's own font, the first two levels over a rule: a picture's large size is the
+			// interface's font, another family than the text beside it, so it is not used
 			gap(10)
-			size := mdSize
-			if len(m[1]) <= 2 && u.metric(flintext.Large).Advance > 0 {
-				size = flintext.Large
-			}
-			y += u.mdFlow(d, mdInline(m[2]), x, y, w, size, cFg, true)
+			y += u.mdFlow(d, mdInline(m[2]), x, y, w, mdSize, cFg, true)
 			if len(m[1]) <= 2 {
 				d.rect(x, y+4, w, 1, 0, cBorder)
 				y += 15
