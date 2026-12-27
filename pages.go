@@ -247,33 +247,6 @@ func (u *ui) checkbox(x, y float64, on bool, label, act string) float64 {
 	return 22 + tw
 }
 
-// paras: body text wrapped, blank lines kept as a half line; at most n lines
-func (u *ui) paras(s string, maxw float64, n int) []string {
-	var out []string
-	for _, p := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
-		p = strings.TrimRight(p, " ")
-		if strings.TrimSpace(p) == "" {
-			if len(out) > 0 && out[len(out)-1] != "" {
-				out = append(out, "")
-			}
-			continue
-		}
-		ls := u.wrap(flintext.Small, p, maxw, n)
-		out = append(out, ls...)
-		if len(out) >= n {
-			out = out[:n]
-			if !strings.HasSuffix(out[n-1], "…") {
-				out[n-1] = u.fit(flintext.Small, out[n-1]+" …", maxw)
-			}
-			break
-		}
-	}
-	for len(out) > 0 && out[len(out)-1] == "" {
-		out = out[:len(out)-1]
-	}
-	return out
-}
-
 // textarea: a box the keyboard writes into; grows to its text up to maxH; returns its height
 func (u *ui) textarea(x, y, w, minH, maxH float64, id, placeholder string) float64 {
 	focused := u.focus == id
@@ -1826,9 +1799,8 @@ func (f *vcsExt) lineComposer(u *ui, x, y, w float64, draw bool) float64 {
 }
 
 func (f *vcsExt) pendingCard(u *ui, x, y, w float64, i int, c newComment, draw bool) float64 {
-	lines := u.paras(c.Body, w-24, 10)
-	lh := u.metric(flintext.Small).LineHeight + 4
-	ch := 34 + 8 + float64(len(lines))*lh + 8
+	d := u.md(c.Body, w-24) // a pending comment is Markdown too, drawn as it will read once sent
+	ch := 34 + 8 + d.h + 8
 	if !draw {
 		return ch
 	}
@@ -1841,13 +1813,7 @@ func (f *vcsExt) pendingCard(u *ui, x, y, w float64, i int, c newComment, draw b
 	u.text(x+12, y, 34, flintext.Small, cWarn, "Pending · "+loc, w-60)
 	u.iconBtn(x+w-34, y+3, "trash", cMuted, "pendingdel:"+strconv.Itoa(i))
 	u.hline(x+1, y+34, w-2)
-	ty := y + 34 + 8
-	for _, ln := range lines {
-		if ln != "" {
-			u.p.Text(x+12, ty, flintext.Small, flintext.Left, cFg, ln)
-		}
-		ty += lh
-	}
+	d.draw(u, x+12, y+34+8)
 	return ch
 }
 
