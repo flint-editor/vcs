@@ -50,7 +50,7 @@ func newDemoData(kind string) *demoHost {
 	p := &pr{Num: 482, NodeID: "n482", Title: "Add rate limiting to /v2", Author: "shubham076", Head: "feat/rate-limit",
 		Base: "main", HeadSHA: "4f1c2aa9e0b1", BaseSHA: "9a0b77c1d2e3", State: "open", URL: "https://example.invalid/pr/482",
 		Created: h(26), Updated: h(0.7), ChecksState: "fail", Decision: "APPROVED", Approvals: 1, Required: 1, SameRepo: true,
-		Body:   "Adds a token-bucket limiter in front of every /v2 route. Limits come from config.RateLimit; a 429 carries Retry-After.\n\nCloses #455.",
+		Body:   demoBody,
 		Labels: []string{"api", "perf"}, Assignees: []string{"shubham076"}, Milestone: "v2.4", Mergeable: "clean",
 		MergeNote: "No conflicts with main", Loaded: true,
 		MergeMethods: []string{"Merge commit", "Squash and merge", "Rebase and merge"},
@@ -202,3 +202,12 @@ func (d *demoHost) Rerun(ctx context.Context, c check, scope string) error { ret
 func (d *demoHost) MergeBase(ctx context.Context, p *pr) (string, error)   { return p.BaseSHA, nil }
 func (d *demoHost) FetchRefs(p *pr) []string                               { return []string{"x:y", "a:b"} }
 func (d *demoHost) WebURL(p *pr) string                                    { return "https://example.invalid" }
+
+// demoBody: #482's description, with every kind of Markdown a description holds
+const demoBody = "Adds a token-bucket limiter in front of every /v2 route. Limits come from `config.RateLimit` and a 429 carries `Retry-After`.\n\n" +
+	"## Why the limiter reads `config.RateLimit`\nThe gateway picks the `bucket` from the route's `group` and the caller's key.\n\n" +
+	"| Setting | What it does |\n|---|---|\n| `rate` → `burst` | `{\"rate\": 50, \"burst\": 100}`: the default for a route that names no group of its own |\n" +
+	"| `key` on every request | `{}` |\n| HTTP `Retry-After` (throttled calls) | `whole seconds` |\n\n" +
+	"So every throttled call answers **`429`** (\"Too Many Requests\"), and a ~~zero~~ limit never applies. See [the docs](https://example.invalid/docs) or https://example.invalid/x.\n\n" +
+	"```json\n{ \"rateLimit\": { \"rate\": 50 },\n  \"burst\": 100 }\n```\n\n" +
+	"### Test plan\n- [x] unit tests\n- [ ] a load test against staging\n  - nested item with `code`\n1. first\n2. second\n\n> quoted **text** here\n\n---\nDone. <!-- hidden -->"

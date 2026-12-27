@@ -17,14 +17,6 @@ import (
 	"github.com/flint-editor/extension-protocol/go/flintext"
 )
 
-const sampleBody = "Adds a token-bucket limiter in front of every /v2 route. Limits come from `config.RateLimit` and a 429 carries `Retry-After`.\n\n" +
-	"## Why the limiter reads `config.RateLimit`\nThe gateway picks the `bucket` from the route's `group` and the caller's key.\n\n" +
-	"| Setting | What it does |\n|---|---|\n| `rate` → `burst` | `{\"rate\": 50, \"burst\": 100}`: the default for a route that names no group of its own |\n" +
-	"| `key` on every request | `{}` |\n| HTTP `Retry-After` (throttled calls) | `whole seconds` |\n\n" +
-	"So every throttled call answers **`429`** (\"Too Many Requests\"), and a ~~zero~~ limit never applies. See [the docs](https://example.invalid/docs) or https://example.invalid/x.\n\n" +
-	"```json\n{ \"rateLimit\": { \"rate\": 50 },\n  \"burst\": 100 }\n```\n\n" +
-	"### Test plan\n- [x] unit tests\n- [ ] a load test against staging\n  - nested item with `code`\n1. first\n2. second\n\n> quoted **text** here\n\n---\nDone. <!-- hidden -->"
-
 func testExt(t *testing.T) *vcsExt {
 	t.Setenv("HOME", t.TempDir())
 	f := &vcsExt{filter: fReview, state: "Open", pageName: "list", tab: "overview", delBranch: true,
@@ -34,7 +26,6 @@ func testExt(t *testing.T) *vcsExt {
 	f.side.mx, f.side.my, f.page.mx, f.page.my = -1, -1, -1, -1
 	f.side.view, f.page.view = 1, 2
 	dh := newDemoData("github")
-	dh.prs[482].Body = sampleBody
 	if p := os.Getenv("VCS_RENDER_BODY"); p != "" { // a description of one's own to look at
 		if b, err := os.ReadFile(p); err == nil {
 			dh.prs[482].Body = string(b)
@@ -49,127 +40,40 @@ func testExt(t *testing.T) *vcsExt {
 	return f
 }
 
-func TestMarkdown(t *testing.T) {
-	sp := mdInline("a **b** `c d` [e](https://x.invalid/y) ~~f~~ snake_case_name *i*")
-	var got []string
-	for _, s := range sp {
-		got = append(got, fmt.Sprintf("%s|%v%v%v|%s", s.t, s.bold, s.code, s.strike, s.link))
-	}
-	want := "a |falsefalsefalse|;b|truefalsefalse|; |falsefalsefalse|;c d|falsetruefalse|; |falsefalsefalse|;e|falsefalsefalse|https://x.invalid/y;" +
-		" |falsefalsefalse|;f|falsefalsetrue|; snake_case_name i|falsefalsefalse|"
-	if strings.Join(got, ";") != want {
-		t.Errorf("inline:\n%s\nwant\n%s", strings.Join(got, ";"), want)
-	}
-	if c := mdCells("| `a|b` | c \\| d |  |"); len(c) != 2 || c[0] != "`a|b`" || c[1] != "c | d" {
-		t.Errorf("cells %q", c)
-	}
-	if p := mdPlain("### Wrap **drops** `x`"); p != "Wrap drops x" {
-		t.Errorf("plain %q", p)
-	}
+// A text flint has not measured keeps room and draws nothing; one it has is one markdown shape; without
+// the feature the text is plain lines.
+func TestMarkdownIsFlints(t *testing.T) {
 	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
-	d := u.md(sampleBody, 600)
-	if d.h < 300 {
-		t.Errorf("height %v", d.h)
+	d := u.md("# Title\n\nsome **words**", 400)
+	if d.id != 0 || len(d.lines) == 0 || d.h <= 0 {
+		t.Fatalf("plain: %+v", d)
 	}
-	for _, o := range d.ops {
-		if o.x < -0.01 || o.x+o.w > 600.01 {
-			t.Errorf("op outside the column: %+v", o)
+	asked := make(chan string, 8)
+	mdHost = func(verb string, body []byte, args ...string) (flintext.Reply, error) {
+		asked <- verb
+		if verb == "vmd" {
+			return flintext.Reply{Args: []string{"7"}}, nil
 		}
-		if o.k == 't' && (strings.Contains(o.s, "**") || strings.Contains(o.s, "<!--") || strings.HasPrefix(o.s, "#")) {
-			t.Errorf("a mark left in %q", o.s)
-		}
+		return flintext.Reply{Args: []string{"123"}}, nil
 	}
-}
-
-// A line ends at a space only: what stands against a code span stays on its line.
-func TestMarkdownKeepsPunctuationWithCode(t *testing.T) {
-	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
-	for w := 120.0; w < 400; w += 7 {
-		var d mdDoc
-		u.mdFlow(&d, mdInline("the job copies `input.txt` to `.cache`, so (`CODE`) runs"), 0, 0, w, mdSize, cFg, false)
-		for i, o := range d.ops {
-			if o.k != 't' || i == 0 {
-				continue
-			}
-			if (strings.HasPrefix(o.s, ",") || strings.HasPrefix(o.s, ")")) && o.x < 1 {
-				t.Errorf("width %v: %q starts a line", w, o.s)
-			}
-			if o.s == "CODE" && o.x < 5 { // at a line's start, only its chip's padding before it
-				t.Errorf("width %v: the bracket before CODE was left on the line above", w)
-			}
-		}
+	done := make(chan bool, 1)
+	mdReady = func() { done <- true }
+	defer func() { mdHost, mdReady = nil, nil }()
+	if d = u.md("# Title\n\nsome **words**", 400); d.id != 0 || d.h <= 0 {
+		t.Fatalf("not measured yet: %+v", d)
 	}
-}
-
-// A table that does not fit: the column of short labels is the narrow one, the head is bold and in
-// the middle of its column, every other row of the body is tinted, nothing leaves the column.
-func TestMarkdownTable(t *testing.T) {
-	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
-	src := "| | Before | After |\n|---|---|---|\n" +
-		"| **Upgrade** | a question that the user must answer before the server runs again | no question at all |\n" +
-		"| **Rollback** | the old server is started again by the previous release's own script, as before | the same, and `RestartOnFailure` starts the workers because the new step stops them earlier than the old one did |\n"
-	d := u.md(src, 520)
-	var cols []float64 // the vertical lines
-	stripes := 0
-	for _, o := range d.ops {
-		if o.x < -0.01 || o.x+o.w > 520.01 {
-			t.Errorf("op outside the column: %+v", o)
-		}
-		if o.k == 'r' && o.w == 1 && o.h > 30 {
-			cols = append(cols, o.x)
-		}
-		if o.k == 'r' && o.c == cStripe {
-			stripes++
-		}
-		if o.k == 't' && o.s == "Before" {
-			if !o.bold {
-				t.Error("the head is not bold")
-			}
-			if mid := o.x + o.w/2; len(cols) == 0 && math.Abs(mid-260) > 200 {
-				t.Errorf("the head at %v", mid)
-			}
-		}
+	<-done
+	if v1, v2 := <-asked, <-asked; v1 != "vmd" || v2 != "vmdh" {
+		t.Fatalf("asked %s %s", v1, v2)
 	}
-	if len(cols) != 4 {
-		t.Fatalf("columns %v", cols)
+	d = u.md("# Title\n\nsome **words**", 400)
+	if d.id != 7 || d.h != 123 {
+		t.Fatalf("measured: %+v", d)
 	}
-	if a, b, c := cols[1]-cols[0], cols[2]-cols[1], cols[3]-cols[2]; !(a < b && b < c) {
-		t.Errorf("widths %v %v %v: not by how much text they hold", a, b, c)
-	}
-	if stripes != 1 {
-		t.Errorf("%d tinted rows, want the second of the body", stripes)
-	}
-	for _, o := range d.ops {
-		if o.k == 't' && o.s == "Before" {
-			if mid := o.x + o.w/2; math.Abs(mid-(cols[1]+cols[2])/2) > 1 {
-				t.Errorf("the head's middle %v, its column's %v", mid, (cols[1]+cols[2])/2)
-			}
-		}
-	}
-}
-
-// The coloured circles are drawn as shapes, a variation selector takes no room, the first two
-// levels of heading are bold in the text's own font (not the interface's large size).
-func TestMarkdownMarksAndHeadings(t *testing.T) {
-	u := newUI(flintext.DefaultMetrics, -1, -1, "", nil)
-	d := u.md("## Risk\n\U0001F534 high \u26a0\ufe0f now\n\n### Later", 400)
-	dots, head := 0, false
-	for _, o := range d.ops {
-		if o.k == 'o' {
-			dots++
-		}
-		if o.k == 't' && strings.ContainsRune(o.s, 0xFE0F) {
-			t.Errorf("a variation selector left in %q", o.s)
-		}
-		if o.k == 't' && o.s == "Risk" {
-			head = o.size == mdSize && o.bold
-		}
-		if o.k == 't' && o.s == "Later" && (o.size != mdSize || !o.bold) {
-			t.Errorf("a third-level heading: %+v", o)
-		}
-	}
-	if dots != 1 || !head {
-		t.Errorf("dots %d, heading in the text's font and bold %v", dots, head)
+	d.draw(u, 10, 20)
+	got := string(mdShapes(u.p.Bytes()))
+	if !strings.Contains(got, "markdown 10 20 400.00 7\n") || strings.Contains(got, mdMark) {
+		t.Fatalf("shape: %q", got)
 	}
 }
 

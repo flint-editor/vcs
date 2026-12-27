@@ -515,7 +515,7 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		}
 		if l := checksLabel(p); l != "" {
 			u.icon(checksIcon(p.ChecksState), xChk, ry+21.5, 13, checksColor(p.ChecksState))
-			u.text(xChk+19, ry, rowH, flintext.Small, checksColor(p.ChecksState), l, colChk-28)
+			u.text(xChk+19, ry, rowH, flintext.Small, cFg, l, colChk-28) // the mark carries the colour, the word is plain
 		} else {
 			u.text(xChk, ry, rowH, flintext.Small, cDim, "–", 0)
 		}
@@ -523,16 +523,16 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 			if t, c := decisionText(p.Decision); t == "" || p.Decision == "" {
 				u.text(xRev, ry, rowH, flintext.Small, cDim, "–", 0)
 			} else {
-				// a dot and the word in the decision's colour, as the checks beside it are
+				// a dot in the decision's colour and the word in the text's, as the checks beside it are
 				u.p.Circle(xRev+5, ry+rowH/2, 3.5, c)
-				u.text(xRev+17, ry, rowH, flintext.Small, c, t, colRev-26)
+				u.text(xRev+17, ry, rowH, flintext.Small, cFg, t, colRev-26)
 			}
 		}
 		if colThr > 0 {
 			switch {
 			case p.Unresolved > 0:
 				u.icon("cmt", xThr, ry+21.5, 13, cWarn)
-				u.text(xThr+19, ry, rowH, flintext.Small, cWarn, strconv.Itoa(p.Unresolved)+" open", colThr-28)
+				u.text(xThr+19, ry, rowH, flintext.Small, cFg, strconv.Itoa(p.Unresolved)+" open", colThr-28)
 			case p.ThreadCount > 0:
 				u.icon("check", xThr, ry+21.5, 13, cMuted)
 				u.text(xThr+19, ry, rowH, flintext.Small, cMuted, strconv.Itoa(p.ThreadCount)+" resolved", colThr-28)
@@ -1178,7 +1178,7 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 		// resolved and folded
 		who := ""
 		if len(t.Comments) > 0 {
-			who = t.Comments[0].Author + ": " + mdPlain(firstLine(t.Comments[0].Body))
+			who = t.Comments[0].Author + ": " + mdOneLine(firstLine(t.Comments[0].Body))
 		}
 		uw := u.linkBtn(bx+bw-10, cy+6, "undo", "Unresolve", "unresolve:"+t.ID)
 		u.text(bx+12, cy, 36, flintext.Small, cMuted, who, bw-24-uw-12)
