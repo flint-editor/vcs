@@ -116,14 +116,21 @@ func main() {
 	flintext.RunWith([]string{flintext.FeatureViews, flintext.FeatureViewTree, flintext.FeatureViewKeys, flintext.FeatureQuickInput,
 		flintext.FeatureTerminals, flintext.FeatureURLs, flintext.FeatureGitData, flintext.FeatureSecrets, "diff-notes",
 		// flint-personal, where the editor has them: a line comment is written in a box under the diff's
-		// line (its text comes as diff-comment-text), and a picture's text has bold sizes
-		"diff-compose", "picture-bold"}, f)
+		// line (its text comes as diff-comment-text), and flint draws a picture's Markdown (md.go)
+		"diff-compose", "picture-markdown"}, f)
 }
 
 func (f *vcsExt) Ready(ext *flintext.Ext, project string) {
 	f.ext = ext
 	f.project = project
-	picBold = ext.Has("picture-bold")
+	if ext.Has("picture-markdown") { // flint draws Markdown itself (md.go)
+		mdHost, mdReady = ext.Request, func() {
+			f.mu.Lock()
+			f.page.dirty = true
+			f.mu.Unlock()
+			f.redraw()
+		}
+	}
 	f.gitOK = true
 	go f.connect()
 	go f.refresher()
@@ -1709,7 +1716,7 @@ func (f *vcsExt) drawer() {
 }
 
 func (f *vcsExt) draw(v flintext.View, p *flintext.Picture, hits []hit) error {
-	body := append([]byte(nil), p.Bytes()...)
+	body := mdShapes(append([]byte(nil), p.Bytes()...))
 	for _, h := range hits {
 		if strings.HasPrefix(h.act, "focus:") {
 			continue
