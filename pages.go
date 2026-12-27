@@ -433,8 +433,8 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 	rx -= sw + 10
 	u.segmented(rx, y+5, states, f.state, "state:")
 	y += 58
-	// the views as chips
-	cx := x0
+	// the views: words in a row, the chosen one in the text's colour over a line in the accent
+	cx := x0 - 9
 	for _, v := range []struct {
 		k filterKind
 		l string
@@ -444,15 +444,12 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 			label += " · " + strconv.Itoa(n)
 		}
 		cw := u.textW(flintext.Small, label) + 18
-		if f.filter == v.k {
-			u.rrect(cx, y, cw, 24, 12, cActive)
-		} else if u.over(cx, y, cw, 24) {
-			u.rrect(cx, y, cw, 24, 12, cHover)
-		} else {
-			u.rrect(cx, y, cw, 24, 12, cChip)
-		}
 		c := cMuted
 		if f.filter == v.k {
+			c = cFg
+			u.p.Rect(cx+9, y+25, cw-18, 2, cAccent)
+		} else if u.over(cx, y, cw, 24) {
+			u.rrect(cx, y, cw, 24, 5, cHover)
 			c = cFg
 		}
 		u.text(cx+9, y, 24, flintext.Small, c, label, 0)
@@ -460,17 +457,15 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		cx += cw + 8
 	}
 	y += 36
-	// the table: a card, its head a band, the title taking the room the other columns leave
+	// the table: no card and no band; the head is quiet words over a line, the rows lines apart, the
+	// title taking the room the other columns leave
 	tx, tw := 24.0, w-48
 	top := y + 33
 	viewH := h - top - 44
 	if viewH < 60 {
 		viewH = 60
 	}
-	u.rrect(tx, y, tw, viewH+34, 8, cBorder)
-	u.rrect(tx+1, y+1, tw-2, viewH+32, 7, cBg)
-	u.rrect(tx+1, y+1, tw-2, 32, 7, cShade)
-	u.p.Rect(tx+1, y+32, tw-2, 1, cBorder)
+	u.p.Rect(tx, y+32, tw, 1, cBorder)
 	colBy, colChk, colRev, colThr, colUpd := 150.0, 120.0, 170.0, 120.0, 108.0
 	if tw < 1000 {
 		colBy = 44 // the avatar alone
@@ -526,10 +521,9 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		}
 		hov := u.over(tx, ry, tw, rowH)
 		if hov {
-			u.p.Rect(tx+1, ry, tw-2, rowH, cHover)
-		}
-		if i > 0 {
-			u.p.Rect(xT, ry, tx+tw-xT-16, 1, cChip)
+			u.rrect(tx, ry+1, tw, rowH-1, 6, cHover)
+		} else if i > 0 {
+			u.p.Rect(tx, ry, tw, 1, cStripe)
 		}
 		u.icon(prIcon(p.State), tx+16, ry+11, 16, prColor(p.State))
 		titleW := xBy - xT - 20
@@ -556,7 +550,9 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 			if t, c := decisionText(p.Decision); t == "" || p.Decision == "" {
 				u.text(xRev, ry, rowH, flintext.Small, cDim, "–", 0)
 			} else {
-				u.chip(xRev, ry+18, t, c)
+				// a dot and the word in the decision's colour, as the checks beside it are
+				u.p.Circle(xRev+5, ry+rowH/2, 3.5, c)
+				u.text(xRev+17, ry, rowH, flintext.Small, c, t, colRev-26)
 			}
 		}
 		if colThr > 0 {
@@ -791,7 +787,7 @@ func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 	u.p.Rect(sepX, y+8, 1, 22, cBorder)
 	// the actions, always here
 	open := p.State == "open" || p.State == "draft"
-	u.cbtn(cmtX, y+4, "cmt", "Comment", cChip, cBorder, cFg, "menu:comment")
+	u.cbtn(cmtX, y+4, "cmt", "Comment", cBg, cBorder, cFg, "menu:comment")
 	badge := ""
 	if n := len(f.pending[p.Num]); n > 0 {
 		badge = strconv.Itoa(n)
@@ -800,7 +796,7 @@ func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 	case "manage":
 		bw := u.cbtnW("dots", "Manage") + 18
 		u.rrect(revX, y+4, bw, 30, 6, cBorder)
-		u.rrect(revX+1, y+5, bw-2, 28, 5, cChip)
+		u.rrect(revX+1, y+5, bw-2, 28, 5, cBg)
 		if u.over(revX, y+4, bw, 30) {
 			u.rrect(revX+1, y+5, bw-2, 28, 5, cHover)
 		}
@@ -809,9 +805,9 @@ func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 		u.icon("chev", revX+bw-24, y+13, 12, cMuted)
 		u.hit(revX, y+4, bw, 30, "menu:manage")
 	case "reopen":
-		u.cbtn(revX, y+4, "pr", "Reopen", cChip, cBorder, cFg, "reopen")
+		u.cbtn(revX, y+4, "pr", "Reopen", cBg, cBorder, cFg, "reopen")
 	case "merged":
-		u.cbtn(revX, y+4, "merged", "Merged", cChip, cBorder, prColor("merged"), "")
+		u.cbtn(revX, y+4, "merged", "Merged", cBg, cBorder, prColor("merged"), "")
 	default:
 		u.split(revX, y+4, "check", "Approve", badge, cPrimBg, cPrimBd, "approve", "menu:review")
 	}
@@ -819,11 +815,11 @@ func (f *vcsExt) drawBar(u *ui, p *pr, w float64) {
 	case p.State == "draft" && f.midMode(p) == "manage":
 		u.cbtn(mrgX, y+4, "eye", "Ready for review", cPrimBg, cPrimBd, cWhite, "ready")
 	case p.State == "draft":
-		u.cbtn(mrgX, y+4, prIcon(p.State), "Draft", cChip, cBorder, cMuted, "")
+		u.cbtn(mrgX, y+4, prIcon(p.State), "Draft", cBg, cBorder, cMuted, "")
 	case open:
 		u.split(mrgX, y+4, "merged", "Merge", "", cMergeBg, cMergeBd, "merge", "menu:merge")
 	default:
-		u.cbtn(mrgX, y+4, prIcon(p.State), strings.Title(p.State), cChip, cBorder, prColor(p.State), "")
+		u.cbtn(mrgX, y+4, prIcon(p.State), strings.Title(p.State), cBg, cBorder, prColor(p.State), "")
 	}
 	if f.busy != "" {
 		u.text(cmtX-12-u.textW(flintext.Small, f.busy+"…")-pw-20, y+48, 20, flintext.Small, cMuted, f.busy+"…", 0)
@@ -1132,8 +1128,8 @@ func (f *vcsExt) card(u *ui, x, y, w float64, author, when, body string, draw bo
 	u.avatar(x, y+6, 22, author)
 	bx, bw := x+30, w-30
 	u.rrect(bx, y, bw, ch, 8, cBorder)
-	u.rrect(bx+1, y+1, bw-2, ch-2, 7, cPanel)
-	u.hline(bx+1, y+34, bw-2)
+	u.rrect(bx+1, y+1, bw-2, ch-2, 7, cBg)
+	u.p.Rect(bx+12, y+34, bw-24, 1, cStripe)
 	aw := u.text(bx+12, y, 34, flintext.Small, cFg, author, 0)
 	u.text(bx+12+aw+8, y, 34, flintext.Small, cMuted, when, bw-aw-40)
 	d.draw(u, bx+12, y+34+10)
@@ -1179,8 +1175,8 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 		bd = cActiveB
 	}
 	u.rrect(bx, y, bw, ch, 8, bd)
-	u.rrect(bx+1, y+1, bw-2, ch-2, 7, cPanel)
-	u.hline(bx+1, y+34, bw-2)
+	u.rrect(bx+1, y+1, bw-2, ch-2, 7, cBg)
+	u.p.Rect(bx+12, y+34, bw-24, 1, cStripe)
 	u.fileBadge(bx+12, y+9.5, t.Path)
 	loc := t.Path
 	if t.Line > 0 {
@@ -1251,7 +1247,7 @@ func (f *vcsExt) threadCard(u *ui, x, y, w float64, t *thread, withAvatar bool, 
 	if t.Resolved {
 		icon = "undo"
 	}
-	u.cbtn(bxr, cy, icon, label, cChip, cBorder, cFg, resolveAct)
+	u.cbtn(bxr, cy, icon, label, cBg, cBorder, cFg, resolveAct)
 	return ch
 }
 
@@ -1310,7 +1306,7 @@ func (f *vcsExt) readiness(u *ui, p *pr, x, y, w float64, draw bool) float64 {
 	u.icon("merged", x+3, y+10, 16, "#b9a2f0")
 	bx, bw := x+30, w-30
 	u.rrect(bx, y, bw, ch, 8, cBorder)
-	u.rrect(bx+1, y+1, bw-2, ch-2, 7, cPanel)
+	u.rrect(bx+1, y+1, bw-2, ch-2, 7, cBg)
 	ry := y + 1
 	for i, r := range rows {
 		if i > 0 {
@@ -1485,10 +1481,10 @@ func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 	u.text(x0+24, hy, 30, flintext.Small, cMuted, sum, w/2)
 	rx := w - 24
 	rx -= u.cbtnW("refresh", "Refresh")
-	u.cbtn(rx, hy, "refresh", "Refresh", cChip, cBorder, cFg, "refreshpr")
+	u.cbtn(rx, hy, "refresh", "Refresh", cBg, cBorder, cFg, "refreshpr")
 	if gl && len(p.Checks) > 0 && p.Checks[0].RunID > 0 {
 		rx -= 8 + u.cbtnW("restart", "Run pipeline again")
-		u.cbtn(rx, hy, "restart", "Run pipeline again", cChip, cBorder, cFg, "rerunrun:0:all")
+		u.cbtn(rx, hy, "restart", "Run pipeline again", cBg, cBorder, cFg, "rerunrun:0:all")
 	}
 	if fail > 0 {
 		label := "Re-run all failed"
@@ -1535,7 +1531,7 @@ func (f *vcsExt) drawChecks(u *ui, p *pr, x0, y0, w, h float64) {
 			u.cbtn(bx, y+3, "", "Re-run all jobs", cPanel, cBorder, cMuted, "rerunrun:"+strconv.Itoa(idx[0])+":all")
 			if gf > 0 {
 				bx -= 8 + u.cbtnW("", "Re-run failed jobs")
-				u.cbtn(bx, y+3, "", "Re-run failed jobs", cChip, cBorder, cFg, "rerunrun:"+strconv.Itoa(idx[0])+":failed")
+				u.cbtn(bx, y+3, "", "Re-run failed jobs", cBg, cBorder, cFg, "rerunrun:"+strconv.Itoa(idx[0])+":failed")
 			}
 		}
 		y += 36
@@ -1734,7 +1730,7 @@ func (f *vcsExt) drawFiles(u *ui, p *pr, x0, y0, w, h float64) {
 		cnt += fmt.Sprintf(" −%d", fl.Del)
 	}
 	ow := u.cbtnW("code", "Open diff")
-	u.cbtn(rx+rw-16-ow, hy+5, "code", "Open diff", cChip, cBorder, cFg, "diff:"+f.selFile)
+	u.cbtn(rx+rw-16-ow, hy+5, "code", "Open diff", cBg, cBorder, cFg, "diff:"+f.selFile)
 	u.textR(rx+rw-16-ow-12, hy, 40, flintext.Small, cMuted, cnt)
 	u.hline(rx, hy+40, rw)
 
@@ -1823,7 +1819,7 @@ func (f *vcsExt) lineComposer(u *ui, x, y, w float64, draw bool) float64 {
 	aw := u.cbtnW("", "Add to review")
 	u.cbtn(x+w-12-aw, by, "", "Add to review", cPrimBg, cPrimBd, cWhite, "lineadd")
 	sw := u.cbtnW("", "Add single comment")
-	u.cbtn(x+w-12-aw-8-sw, by, "", "Add single comment", cChip, cBorder, cFg, "linesingle")
+	u.cbtn(x+w-12-aw-8-sw, by, "", "Add single comment", cBg, cBorder, cFg, "linesingle")
 	cw := u.cbtnW("", "Cancel")
 	u.cbtn(x+w-12-aw-8-sw-8-cw, by, "", "Cancel", cPanel, cPanel, cMuted, "linecancel")
 	return ch
