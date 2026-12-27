@@ -460,17 +460,15 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		cx += cw + 8
 	}
 	y += 36
-	// the table: a card, its head a band, the title taking the room the other columns leave
+	// the table: no card and no band; the head is quiet words over a line, the rows lines apart, the
+	// title taking the room the other columns leave
 	tx, tw := 24.0, w-48
 	top := y + 33
 	viewH := h - top - 44
 	if viewH < 60 {
 		viewH = 60
 	}
-	u.rrect(tx, y, tw, viewH+34, 8, cBorder)
-	u.rrect(tx+1, y+1, tw-2, viewH+32, 7, cBg)
-	u.rrect(tx+1, y+1, tw-2, 32, 7, cShade)
-	u.p.Rect(tx+1, y+32, tw-2, 1, cBorder)
+	u.p.Rect(tx, y+32, tw, 1, cBorder)
 	colBy, colChk, colRev, colThr, colUpd := 150.0, 120.0, 170.0, 120.0, 108.0
 	if tw < 1000 {
 		colBy = 44 // the avatar alone
@@ -526,10 +524,9 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 		}
 		hov := u.over(tx, ry, tw, rowH)
 		if hov {
-			u.p.Rect(tx+1, ry, tw-2, rowH, cHover)
-		}
-		if i > 0 {
-			u.p.Rect(xT, ry, tx+tw-xT-16, 1, cChip)
+			u.rrect(tx, ry+1, tw, rowH-1, 6, cHover)
+		} else if i > 0 {
+			u.p.Rect(tx, ry, tw, 1, cStripe)
 		}
 		u.icon(prIcon(p.State), tx+16, ry+11, 16, prColor(p.State))
 		titleW := xBy - xT - 20
@@ -556,7 +553,9 @@ func (f *vcsExt) drawList(u *ui, w, h float64) {
 			if t, c := decisionText(p.Decision); t == "" || p.Decision == "" {
 				u.text(xRev, ry, rowH, flintext.Small, cDim, "–", 0)
 			} else {
-				u.chip(xRev, ry+18, t, c)
+				// a dot and the word in the decision's colour, as the checks beside it are
+				u.p.Circle(xRev+5, ry+rowH/2, 3.5, c)
+				u.text(xRev+17, ry, rowH, flintext.Small, c, t, colRev-26)
 			}
 		}
 		if colThr > 0 {
